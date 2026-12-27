@@ -1,4 +1,5 @@
 import type { Step } from "@codemap/air";
+import { highlightTokens } from "./code-view.js";
 import { source } from "./data.js";
 import { button, el, get } from "./dom.js";
 import { basename, type Graph } from "./graph.js";
@@ -34,10 +35,10 @@ export function traceSource() {
     const controller = new AbortController();
     pending = controller;
     const header = el("div", "bar");
-    header.append(el("strong", "", "Source"), el("small", "", model.index.revision.slice(7, 15)));
+    header.append(el("strong", "", basename(file.path)));
     const info = el("div", "location");
-    info.append(el("strong", "", basename(file.path)), el("p", "path", file.path));
-    const code = el("pre", "source-code", "Loading source…");
+    info.append(el("p", "path", file.path));
+    const code = el("pre", "source-code", "Loading code…");
     panel.replaceChildren(header, info, code);
     try {
       const text =
@@ -45,22 +46,20 @@ export function traceSource() {
           ? cached.text
           : await source(file.id, model.index.revision, controller.signal);
       if (controller.signal.aborted) return;
-      if (text.length !== file.length) throw new Error("Source and index disagree.");
+      if (text.length !== file.length) throw new Error("Code changed on disk.");
       cached = { model, file: file.id, text };
       const { start, end } = active.range;
       const lines = text.slice(0, start).split(/\r\n|[\r\n\u2028\u2029]/);
       const column = (lines.at(-1)?.length ?? 0) + 1;
-      info.append(
-        el("div", "coordinate", `${active.kind} · Line ${lines.length}, column ${column}`),
-      );
+      info.append(el("div", "coordinate", `Line ${lines.length}, col ${column}`));
       const from = Math.max(0, start - 1200);
       const to = Math.min(text.length, start + 4800, end + 1200);
       const local = steps.filter((s) => moduleOf(s.symbol) === file.id);
-      code.replaceChildren(from ? "…" : "");
+      code.replaceChildren(from ? "…\n" : "");
       for (const part of sourceSegments(local, from, to)) {
         const snippet = text.slice(part.from, part.to);
         if (!part.matches.length) {
-          code.append(snippet);
+          highlightTokens(code, snippet);
           continue;
         }
         const selected = part.matches.includes(active);
@@ -69,11 +68,12 @@ export function traceSource() {
           () => choose(part.matches),
           selected ? "selected-code" : "related-code",
         );
-        hit.textContent = snippet;
-        hit.title = part.matches.map((s) => s.kind + " · " + s.label).join("\n");
+        hit.replaceChildren();
+        highlightTokens(hit, snippet);
+        hit.title = part.matches.map((s) => `${s.kind}: ${s.label}`).join("\n");
         code.append(hit);
       }
-      if (to < text.length) code.append("…");
+      if (to < text.length) code.append("\n…");
       const mark = code.querySelector(".selected-code");
       if (mark)
         code.scrollTop = mark.getBoundingClientRect().top - code.getBoundingClientRect().top - 90;
@@ -82,14 +82,17 @@ export function traceSource() {
         const parent = steps.find((s) => s.id === guard.decision);
         if (parent)
           controls.append(
-            button(`${guard.branch} · ${parent.label}`, () => choose([parent]), "link", "trace"),
+            button(
+              `When ${guard.branch}: ${parent.label}`,
+              () => choose([parent]),
+              "link",
+              "trace",
+            ),
           );
       }
       const inputs = steps.filter((s) => active.inputs.includes(s.id));
       if (inputs.length)
-        controls.append(
-          button(`Direct inputs · ${inputs.length}`, () => choose(inputs), "link", "back"),
-        );
+        controls.append(button(`Inputs (${inputs.length})`, () => choose(inputs), "link", "back"));
       if (active.kind === "call") {
         const callee = steps.find((s) => s.kind === "entry" && s.symbol === active.target);
         if (callee)
@@ -106,12 +109,7 @@ export function traceSource() {
         }
         for (const [name, members] of branches)
           controls.append(
-            button(
-              `${name} · ${members.length} operations`,
-              () => choose(members),
-              "link",
-              "trace",
-            ),
+            button(`${name} branch (${members.length})`, () => choose(members), "link", "trace"),
           );
       }
       if (active.kind === "unresolved" || active.kind === "boundary")
@@ -120,8 +118,8 @@ export function traceSource() {
             "p",
             "gap",
             active.kind === "boundary"
-              ? "Nested implementation. Invocation is not established."
-              : "Dynamic or unsupported target. Dispatch is unknown.",
+              ? "Nested callback — not traced automatically."
+              : "Dynamic or external call — target resolved at runtime.",
           ),
         );
       panel.append(controls);

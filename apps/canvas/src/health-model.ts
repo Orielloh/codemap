@@ -3,23 +3,23 @@ import { collection, record, request, strings } from "./data.js";
 import type { Graph } from "./graph.js";
 
 export const labels = {
-  denied: "Prohibited dependency",
-  advisory: "Advisory rule",
-  checked: "No match",
-  unchecked: "Outside scope",
-  connected: "Connected",
-  disconnected: "Separate sets",
-  peers: "Dependency profile",
-  cycle: "Cycle",
-  crossing: "Directory crossings",
-  similar: "Similar bodies",
+  denied: "Boundary violation",
+  advisory: "Boundary warning",
+  checked: "Boundary clean",
+  unchecked: "Rule out of scope",
+  connected: "Cohesive folder",
+  disconnected: "Unrelated file groups",
+  peers: "Module connections",
+  cycle: "Circular dependency",
+  crossing: "Cross-folder imports",
+  similar: "Duplicate logic",
   wrapper: "Pass-through wrapper",
-  flow: "Workflow",
-  role: "Declared role",
-  noConsumer: "No indexed consumer",
-  unmapped: "No mapped workflow",
+  flow: "Workflow path",
+  role: "Declared entry/role",
+  noConsumer: "No local importers",
+  unmapped: "Not in a workflow",
   missingRole: "Missing role file",
-  missingEntry: "Missing entry",
+  missingEntry: "Missing workflow entry",
 } satisfies Record<Finding["rule"], string>;
 
 const count = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;

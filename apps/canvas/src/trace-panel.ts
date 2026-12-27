@@ -7,6 +7,30 @@ import { runtimePanel } from "./runtime.js";
 import { moduleOf, type RuntimeOverlay, type TraceSelection } from "./trace-map.js";
 import { traceSource } from "./trace-source.js";
 
+const stepLabels: Record<Step["kind"], string> = {
+  entry: "Start",
+  parameter: "Param",
+  call: "Calls",
+  decision: "Branch",
+  return: "Returns",
+  throw: "Throws",
+  await: "Awaits",
+  bind: "Assigns",
+  write: "Updates",
+  unresolved: "Dynamic",
+  boundary: "Callback",
+};
+
+const keyStepKinds = new Set<Step["kind"]>([
+  "entry",
+  "call",
+  "decision",
+  "return",
+  "throw",
+  "await",
+  "boundary",
+]);
+
 function name(model: Graph, id: string) {
   return model.symbols.get(id)?.symbol.name ?? id;
 }
@@ -14,7 +38,7 @@ function name(model: Graph, id: string) {
 function row(step: Step, select: () => void) {
   const item = button("", select, "operation");
   const guard = step.guards.at(-1);
-  const title = el("span", "operation-kind", step.kind);
+  const title = el("span", "operation-kind", stepLabels[step.kind]);
   if (guard) title.append(el("small", "", guard.branch));
   item.replaceChildren(title, el("span", "label", step.label));
   item.title = step.label;
@@ -42,6 +66,7 @@ export function tracePanel(highlight: (selection: TraceSelection | undefined) =>
   const runtime = get("runtime"),
     playback = get("runtime-toggle");
   let player: ReturnType<typeof runtimePanel> | undefined;
+  let showAllSteps = false;
   function showMode(mode: "coverage" | "runtime" | "logic") {
     player?.pause();
     coverage.hidden = mode !== "coverage";
@@ -92,6 +117,7 @@ export function tracePanel(highlight: (selection: TraceSelection | undefined) =>
     source.clear();
     if (dialog instanceof HTMLDialogElement) dialog.close();
     tabs.hidden = flow.hidden = proof.hidden = true;
+    get("trace").setAttribute("aria-pressed", "false");
     tabs.parentElement?.removeAttribute("data-view");
     selection = undefined;
     result = undefined;
@@ -153,24 +179,42 @@ export function tracePanel(highlight: (selection: TraceSelection | undefined) =>
     void source.show(selection);
   }
 
-  function display(model: Graph, value: FunctionTrace, criterion?: string) {
-    result = value;
-    playback.hidden = toggle.hidden = value.direction !== "forward" || value.slice !== null;
-    const included = value.slice && new Set(value.slice);
-    const steps = included ? value.steps.filter((s) => included.has(s.id)) : value.steps;
-    const active = steps.find((s) => s.id === criterion) ?? steps[0];
-    if (!active) throw new Error("No trace evidence.");
-    selection = { model, active, steps, choose };
-    get("entry").textContent = name(model, value.entry);
-    get("slice").textContent = included ? "Show full trace" : "Slice inputs";
-    const gaps = steps.filter((s) => s.kind === "unresolved" || s.kind === "boundary").length;
-    summary.textContent = `Static ${included ? "slice" : "trace"} · ${steps.length} ${steps.length === 1 ? "step" : "steps"} · ${gaps} ${gaps === 1 ? "gap" : "gaps"}`;
-    if (value.truncated)
-      summary.append(el("div", "gap", "Partial trace · operation limit reached"));
+  function renderStepList(
+    model: Graph,
+    steps: readonly Step[],
+    included: boolean,
+    truncated: boolean,
+  ) {
+    const visible =
+      included || showAllSteps ? steps : steps.filter((step) => keyStepKinds.has(step.kind));
+    const shown = visible.length ? visible : steps;
+    const summaryText =
+      !included && shown.length < steps.length
+        ? `${shown.length} key steps (${steps.length} total)`
+        : `${shown.length} ${shown.length === 1 ? "step" : "steps"}`;
+    summary.replaceChildren(el("span", "", summaryText));
+    if (!included && steps.some((step) => !keyStepKinds.has(step.kind))) {
+      summary.append(
+        button(
+          showAllSteps ? "Key steps only" : "Show all",
+          () => {
+            showAllSteps = !showAllSteps;
+            renderStepList(model, steps, included, truncated);
+            if (selection) {
+              const current = buttons.get(selection.active.id);
+              current?.setAttribute("aria-current", "true");
+              current?.scrollIntoView({ block: "nearest" });
+            }
+          },
+          "step-toggle",
+        ),
+      );
+    }
+    if (truncated) summary.append(el("div", "gap", "Showing first 320 steps"));
     buttons.clear();
     list.replaceChildren();
     let previous = "";
-    for (const step of steps) {
+    for (const step of shown) {
       if (previous !== step.symbol) {
         const owner = model.files.get(moduleOf(step.symbol));
         const heading = el("div", "function-heading", name(model, step.symbol));
@@ -182,6 +226,19 @@ export function tracePanel(highlight: (selection: TraceSelection | undefined) =>
       list.append(item);
       buttons.set(step.id, item);
     }
+  }
+
+  function display(model: Graph, value: FunctionTrace, criterion?: string) {
+    result = value;
+    playback.hidden = toggle.hidden = value.direction !== "forward" || value.slice !== null;
+    const included = value.slice && new Set(value.slice);
+    const steps = included ? value.steps.filter((s) => included.has(s.id)) : value.steps;
+    const active = steps.find((s) => s.id === criterion) ?? steps[0];
+    if (!active) throw new Error("No trace steps found.");
+    selection = { model, active, steps, choose };
+    get("entry").textContent = name(model, value.entry);
+    get("slice").textContent = included ? "Show full trace" : "Focus inputs";
+    renderStepList(model, steps, !!included, value.truncated);
     choose([active]);
     tab("logic");
     buttons.get(active.id)?.focus({ preventScroll: true });
@@ -195,6 +252,7 @@ export function tracePanel(highlight: (selection: TraceSelection | undefined) =>
     if (flow.hidden)
       focus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     flow.hidden = proof.hidden = tabs.hidden = false;
+    get("trace").setAttribute("aria-pressed", "true");
     tab("logic");
     if (direction instanceof HTMLSelectElement) direction.value = query.direction;
     get("entry").textContent = name(model, query.entry);

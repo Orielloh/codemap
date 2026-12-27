@@ -16,97 +16,99 @@
 <header>
   <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#265cf5" d="M2 8 11 3l10 5 9-5v21l-9 5-10-5-9 5Z"/><path stroke="#fff" stroke-width="2" fill="none" d="M11 3v21m10-16v21M2 20l9-7 10 5 9-8"/></svg>CodeMap</div>
   <span class="slash">/</span><div id="repository"><i data-icon="repo"></i><span id="repo">Repository</span></div>
-  <button type="button" id="search" aria-label="Search modules and symbols"><i data-icon="search"></i><span>Search modules and symbols</span><kbd>Ctrl K</kbd></button>
+  <button type="button" id="search" aria-label="Search files, functions, or types"><i data-icon="search"></i><span>Search files, functions, or types</span><kbd>Ctrl K</kbd></button>
   <span id="status" role="status">Indexing</span>
-  <button type="button" id="design" aria-label="Design" title="Proposal sandbox"><i data-icon="design"></i><span>Design</span></button>
-  <button type="button" id="health" title="Architectural diagnostics" aria-label="Health" aria-pressed="false" disabled><i data-icon="health"></i><span>Health</span></button>
-  <button type="button" id="trace" title="Trace a function" disabled><i data-icon="trace"></i>Trace</button>
-  <button type="button" id="refresh" title="Reindex project" aria-label="Reindex project" data-icon="refresh"></button>
-  <button type="button" id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" data-icon="help"></button>
+  <nav class="header-modes" aria-label="Workspace modes">
+    <button type="button" id="trace" title="Trace how a function runs" aria-pressed="false" disabled><i data-icon="trace"></i><span>Trace</span></button>
+    <button type="button" id="health" title="Inspect architecture issues" aria-label="Health" aria-pressed="false" disabled><i data-icon="health"></i><span>Health</span></button>
+    <button type="button" id="design" aria-label="Draft" title="Sketch architecture changes"><i data-icon="design"></i><span>Draft</span></button>
+  </nav>
+  <button type="button" id="refresh" title="Refresh map" aria-label="Refresh map" data-icon="refresh"></button>
+  <button type="button" id="help" title="Shortcuts" aria-label="Shortcuts" data-icon="help"></button>
 </header>
 <main>
   <nav id="trace-tabs" aria-label="Trace views" hidden>
-    <button type="button" id="logic-tab">Logic</button>
+    <button type="button" id="logic-tab">Steps</button>
     <button type="button" id="map-tab">Map</button>
-    <button type="button" id="source-tab">Source</button>
-    <button type="button" id="end-trace" aria-label="End trace" data-icon="x"></button>
+    <button type="button" id="source-tab">Code</button>
+    <button type="button" id="end-trace" aria-label="Close trace" data-icon="x"></button>
   </nav>
   <aside id="flow" aria-label="Function trace" hidden>
-    <div class="bar"><i data-icon="trace"></i><strong>Function trace</strong><button type="button" id="stop" title="Close trace" aria-label="Close trace" data-icon="x"></button></div>
+    <div class="bar"><i data-icon="trace"></i><strong>Trace</strong><button type="button" id="stop" title="Close trace" aria-label="Close trace" data-icon="x"></button></div>
     <div id="trace-options">
-      <button type="button" id="entry" title="Choose entry" aria-label="Choose trace entry"></button>
+      <button type="button" id="entry" title="Switch function" aria-label="Switch traced function"></button>
       <div class="trace-controls">
         <select id="direction" aria-label="Trace direction">
-          <option value="forward">Forward · callees</option><option value="reverse">Reverse · callers</option><option value="both">Both directions</option>
+          <option value="forward">Calls (what it runs)</option><option value="reverse">Callers (what calls it)</option><option value="both">Both directions</option>
         </select>
         <button type="button" id="coverage-toggle" aria-pressed="false" hidden>Coverage</button>
         <button type="button" id="runtime-toggle" aria-pressed="false" hidden>Runtime</button>
       </div>
       <div id="trace-summary" role="status"></div>
     </div>
-    <section id="coverage" aria-label="Functionality coverage" hidden></section>
-    <section id="runtime" aria-label="Execution playback" hidden></section>
+    <section id="coverage" aria-label="Test coverage" hidden></section>
+    <section id="runtime" aria-label="Runtime playback" hidden></section>
     <div id="steps"></div>
-    <div id="trace-actions"><button type="button" id="slice">Slice inputs</button><button type="button" id="pivot">Trace from here</button></div>
+    <div id="trace-actions"><button type="button" id="slice">Focus inputs</button><button type="button" id="pivot">Trace this</button></div>
   </aside>
-  <aside id="diagnostics" aria-label="Architectural diagnostics" hidden>
-    <div class="bar"><i data-icon="health"></i><strong>Architecture health</strong><button type="button" id="exit-health" title="Close diagnostics" aria-label="Close diagnostics" data-icon="x"></button></div>
+  <aside id="diagnostics" aria-label="Architecture health" hidden>
+    <div class="bar"><i data-icon="health"></i><strong>Health</strong><button type="button" id="exit-health" title="Close health" aria-label="Close health" data-icon="x"></button></div>
     <div id="health-filters"></div>
     <div id="health-summary" role="status"></div>
     <div id="findings"></div>
     <button type="button" id="health-map">View map</button>
   </aside>
   <aside id="explorer">
-    <div class="bar"><strong>Explorer</strong><button type="button" title="Collapse all" aria-label="Collapse all" id="collapse" data-icon="collapse"></button>
-    <button type="button" id="hide" title="Hide explorer" aria-label="Hide explorer" data-icon="sidebar"></button></div>
+    <div class="bar"><strong>Files</strong><button type="button" title="Collapse all" aria-label="Collapse all" id="collapse" data-icon="collapse"></button>
+    <button type="button" id="hide" title="Hide sidebar" aria-label="Hide sidebar" data-icon="sidebar"></button></div>
     <nav id="tree" aria-label="Project files"></nav>
   </aside>
   <section id="workspace" aria-label="Architecture workspace">
-    <div id="viewport" role="application" aria-label="Architecture map. Arrow keys pan, plus and minus zoom, F fits the map.">
+    <div id="viewport" role="application" aria-label="Code map. Arrow keys pan, plus and minus zoom, F fits the map.">
       <div id="world"></div>
     </div>
     <div class="tools">
-      <button id="health-results" type="button" class="surface" hidden>Findings</button>
-      <button type="button" id="show" class="surface" title="Open explorer" aria-label="Open explorer" data-icon="sidebar"></button>
+      <button id="health-results" type="button" class="surface" hidden>Issues</button>
+      <button type="button" id="show" class="surface" title="Show files" aria-label="Show files" data-icon="sidebar"></button>
       <div class="surface tabs">
         <button type="button" id="map" aria-pressed="true"><i data-icon="map"></i>Map</button>
         <button type="button" id="list" aria-pressed="false"><i data-icon="list"></i>List</button>
       </div>
       <label class="surface filter"><i data-icon="filter"></i>
-        <select id="lens" aria-label="Connection lens">
-          <option value="all">All connections</option><option value="imports">Imports</option>
-          <option value="exports">Re-exports</option><option value="types">Type bindings</option>
-        </select><i data-icon="down"></i>
+        <select id="lens" aria-label="Filter links">
+          <option value="all">All links</option><option value="imports">Imports</option>
+          <option value="exports">Re-exports</option><option value="types">Types only</option>
+        </select>
       </label>
       <div id="pages" class="surface" hidden></div>
     </div>
     <button type="button" class="surface" id="back" hidden></button>
-    <div id="message" class="surface" role="status">Indexing the project…</div>
+    <div id="message" class="surface" role="status">Scanning project…</div>
     <div id="rows" hidden></div>
     <div class="surface" id="zoom">
       <button type="button" id="out" title="Zoom out (−)" aria-label="Zoom out" data-icon="minus"></button>
-      <button type="button" id="percent" title="Actual size">100%</button>
+      <button type="button" id="percent" title="Reset zoom">100%</button>
       <button type="button" id="in" title="Zoom in (+)" aria-label="Zoom in" data-icon="plus"></button>
       <span class="divider"></span>
-      <button type="button" id="fit" title="Fit to view (F)" aria-label="Fit to view" data-icon="fit"></button>
-      <button type="button" id="reset" hidden title="Reset pinned positions" aria-label="Reset pinned positions" data-icon="reset"></button>
+      <button type="button" id="fit" title="Fit map (F)" aria-label="Fit map" data-icon="fit"></button>
+      <button type="button" id="reset" hidden title="Reset pinned cards" aria-label="Reset pinned cards" data-icon="reset"></button>
     </div>
     <svg class="surface" id="mini" aria-label="Map overview" role="img"></svg>
   </section>
-  <aside hidden id="inspector" aria-label="Inspector">
-    <div class="bar"><strong>Inspector</strong><button type="button" id="close" title="Close inspector" aria-label="Close inspector" data-icon="x"></button></div>
-    <div id="details"></div>
+  <aside hidden id="inspector" aria-label="Details">
+    <div class="bar"><strong id="inspector-title">Details</strong><button type="button" id="close" title="Close" aria-label="Close" data-icon="x"></button></div>
+    <div id="details" tabindex="-1"></div>
   </aside>
-  <aside hidden id="proof" aria-label="Trace source"></aside>
+  <aside hidden id="proof" aria-label="Code"></aside>
 </main>
-<dialog id="choices" aria-label="Matching operations"><form method="dialog"><div class="bar"><strong>Matching operations</strong><button type="submit" aria-label="Close" data-icon="x"></button></div></form><div id="matches"></div></dialog>
-<footer><span><i data-icon="layers"></i>Static index</span><span id="stats"></span><span id="revision"></span></footer>
-<dialog id="palette" aria-label="Search"><div class="bar"><i data-icon="search"></i><input id="query" placeholder="Search paths and symbols" aria-label="Search paths and symbols"><kbd>Esc</kbd></div><div id="results"></div></dialog>
-<dialog id="shortcuts" aria-label="Keyboard shortcuts">
+<dialog id="choices" aria-label="Choose a step"><form method="dialog"><div class="bar"><strong>Choose a step</strong><button type="submit" aria-label="Close" data-icon="x"></button></div></form><div id="matches"></div></dialog>
+<footer><span id="stats"></span><span id="revision"></span></footer>
+<dialog id="palette" aria-label="Search"><div class="bar"><i data-icon="search"></i><input id="query" placeholder="Search files, functions, or types" aria-label="Search files, functions, or types"><kbd>Esc</kbd></div><div id="results"></div></dialog>
+<dialog id="shortcuts" aria-label="Shortcuts">
   <form method="dialog"><div class="bar"><strong>Keyboard shortcuts</strong><button type="submit" aria-label="Close" data-icon="x"></button></div></form>
-  <dl><dt>Find a file or symbol</dt><dd>Ctrl K</dd><dt>Pan the map</dt><dd>Arrow keys</dd><dt>Zoom</dt><dd>+ / −</dd><dt>Fit to view</dt><dd>F</dd><dt>Move a focused group</dt><dd>Shift + arrows</dd><dt>Close or go up</dt><dd>Esc</dd></dl>
-  <p>Drag the background to pan, or a node header to pin its position. Select a header to explore a group. Select an arrow or its count to inspect the declarations.</p>
+  <dl><dt>Search files or symbols</dt><dd>Ctrl K</dd><dt>Pan map</dt><dd>Arrow keys</dd><dt>Zoom</dt><dd>+ / −</dd><dt>Fit map</dt><dd>F</dd><dt>Move focused card</dt><dd>Shift + arrows</dd><dt>Close or go back</dt><dd>Esc</dd></dl>
+  <p>Hover any card to see its connections. Click a folder header to zoom inside, or click any arrow to inspect its imports.</p>
 </dialog>
-<dialog id="sandbox" aria-label="Proposal sandbox"></dialog>
+<dialog id="sandbox" aria-label="Architecture draft"></dialog>
 </body>
 </html>

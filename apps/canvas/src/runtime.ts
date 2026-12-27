@@ -22,14 +22,14 @@ export function runtimePanel(
   const notice = el(
     "p",
     "runtime-note",
-    "Load an approved local runtime report to replay observed calls, timing, state changes and failures on the map.",
+    "Open a runtime JSON report to replay calls, timing, and failures on the map.",
   );
   notice.setAttribute("role", "status");
   const file = el("input");
   file.type = "file";
   file.accept = ".json";
   file.hidden = true;
-  const load = button("Load runtime JSON", () => file.click(), "link", "folder");
+  const load = button("Open runtime JSON", () => file.click(), "link", "folder");
   const guide = evaluationGuide(model, trace, true);
   const body = el("div", "runtime-body");
   host.replaceChildren(load, file, notice, guide, body);
@@ -80,7 +80,7 @@ export function runtimePanel(
       el(
         "span",
         "",
-        `${summary.invocations} calls · ${summary.peakSiblings} peak siblings · ${summary.failedInvocations} failed`,
+        `${summary.invocations} ${summary.invocations === 1 ? "call" : "calls"} · max ${summary.peakSiblings} concurrent · ${summary.failedInvocations} failed`,
       ),
     );
     panel.append(info);

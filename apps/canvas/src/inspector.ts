@@ -1,7 +1,8 @@
 import type { IndexedModule, SourceRange } from "@codemap/air";
+import { renderCodeLines } from "./code-view.js";
 import { source } from "./data.js";
 import { button, el, get, icon } from "./dom.js";
-import { basename, type Graph, type Link } from "./graph.js";
+import { basename, classifySpecifier, type Graph, type Link } from "./graph.js";
 
 export function inspector(begin: (id: string) => void, canTrace: (id: string) => boolean) {
   const panel = get("inspector"),
@@ -30,15 +31,15 @@ export function inspector(begin: (id: string) => void, canTrace: (id: string) =>
     if (panel.hidden) last = document.activeElement;
     panel.hidden = false;
     body.scrollTop = 0;
-    body.replaceChildren(el("h2", "", name), el("p", "path", caption));
-    get("close").focus({ preventScroll: true });
+    body.replaceChildren(el("h2", "", name), ...(caption ? [el("p", "path", caption)] : []));
+    body.focus({ preventScroll: true });
   }
   async function code(graph: Graph, file: IndexedModule, range?: SourceRange, back?: () => void) {
     start(basename(file.path), file.path);
     select(file.id, undefined, graph.owners.get(file.id)?.key);
     body.append(
       button(
-        back ? "Back to finding" : "Module details",
+        back ? "Back to issue" : "Back to file",
         back ?? (() => inspect(graph, file)),
         "link",
         "back",
@@ -46,48 +47,47 @@ export function inspector(begin: (id: string) => void, canTrace: (id: string) =>
     );
     const controller = new AbortController();
     request = controller;
-    const block = el("pre", "", "Loading source…");
+    const block = el("div", "code-block", "Loading code…");
     body.append(block);
     try {
       const text = await source(file.id, graph.index.revision, controller.signal);
       if (controller.signal.aborted) return;
-      if (text.length !== file.length) throw new Error("Source and index disagree.");
-      const start = range?.start ?? 0,
-        end = range?.end ?? 0;
-      const lines = text.slice(0, start).split(/\r\n|[\n\r\u2028\u2029]/);
+      if (text.length !== file.length) throw new Error("Code changed on disk. Refreshing…");
+      const startOffset = range?.start ?? 0,
+        endOffset = range?.end ?? 0;
+      const lines = text.slice(0, startOffset).split(/\r\n|[\n\r\u2028\u2029]/);
       const column = (lines.at(-1)?.length ?? 0) + 1;
-      const from = Math.max(0, start - 350);
-      const to = Math.min(text.length, start + 5000, end + (range ? 550 : 5000));
-      block.before(
-        el(
-          "h3",
-          "",
-          `Line ${lines.length}, column ${column} · ${graph.index.revision.slice(7, 15)}`,
+      const from = Math.max(0, startOffset - 450);
+      const to = Math.min(text.length, startOffset + 6000, endOffset + (range ? 700 : 6000));
+      if (range) {
+        block.before(el("div", "code-meta", `Line ${lines.length}, col ${column}`));
+      }
+      block.replaceChildren(
+        renderCodeLines(
+          text,
+          from,
+          to,
+          range ? startOffset : undefined,
+          range ? endOffset : undefined,
         ),
       );
-      const highlight = el("mark", "", text.slice(start, Math.min(end, to)));
-      block.replaceChildren(
-        from ? "…" : "",
-        text.slice(from, start),
-        highlight,
-        text.slice(end, to),
-        to < text.length ? "…" : "",
-      );
       function reveal() {
-        const mark = block.querySelector("mark");
-        if (range && mark)
-          block.scrollTop =
-            mark.getBoundingClientRect().top - block.getBoundingClientRect().top - 50;
+        const active = block.querySelector(".code-line.active");
+        if (range && active) active.scrollIntoView({ block: "center" });
       }
       reveal();
       if (from || to < text.length) {
         const expand = button(
-          "Show full module",
+          "Show full file",
           () => {
             block.replaceChildren(
-              text.slice(0, start),
-              el("mark", "", text.slice(start, end)),
-              text.slice(end),
+              renderCodeLines(
+                text,
+                0,
+                text.length,
+                range ? startOffset : undefined,
+                range ? endOffset : undefined,
+              ),
             );
             expand.remove();
             reveal();
@@ -98,12 +98,12 @@ export function inspector(begin: (id: string) => void, canTrace: (id: string) =>
       }
     } catch (error) {
       if (!controller.signal.aborted)
-        block.textContent = error instanceof Error ? error.message : "Source unavailable";
+        block.textContent = error instanceof Error ? error.message : "Code unavailable.";
     }
   }
   function section<T>(label: string, items: readonly T[], render: (item: T) => HTMLElement) {
     if (!items.length) return;
-    body.append(el("h3", "", `${label} · ${items.length}`));
+    body.append(el("h3", "", `${label} (${items.length})`));
     const box = el("div", "section");
     let shown = 0;
     const more = button("Show more", append, "link");
@@ -119,30 +119,44 @@ export function inspector(begin: (id: string) => void, canTrace: (id: string) =>
   function dependency(graph: Graph, link: Link) {
     const { from, to, declaration: d } = link;
     const card = el("div", "relationship");
-    card.append(
-      el("small", "", d.kind + (d.typeOnly ? " · type only" : "")),
-      button(from.path, () => inspect(graph, from), "link"),
-      icon("arrow"),
-      to
-        ? button(to.path, () => inspect(graph, to), "link")
-        : el("span", "gap", `${d.specifier} · unresolved`),
-    );
-    for (const binding of d.bindings) {
-      const id = binding.target;
-      const target = id ? graph.files.get(id.split("#")[0] ?? "") : undefined;
-      card.append(
-        target
-          ? button(binding.name, () => inspect(graph, target, id ?? undefined), "binding", "code")
-          : el("span", "gap", `${binding.name} · unresolved`),
-      );
+    const tag = d.kind === "re-export" ? "Re-export" : d.typeOnly ? "Type import" : "Import";
+    const row = el("div", "rel-route");
+    const fromBtn = button(basename(from.path), () => inspect(graph, from), "link");
+    fromBtn.title = from.path;
+    const toNode = to
+      ? (() => {
+          const btn = button(basename(to.path), () => inspect(graph, to), "link");
+          btn.title = to.path;
+          return btn;
+        })()
+      : el("span", "gap", `${d.specifier} · ${classifySpecifier(d.specifier)}`);
+    row.append(fromBtn, icon("arrow"), toNode);
+    card.append(el("small", "", tag), row);
+    if (d.bindings.length) {
+      const chips = el("div", "rel-bindings");
+      for (const binding of d.bindings) {
+        const id = binding.target;
+        const target = id ? graph.files.get(id.split("#")[0] ?? "") : undefined;
+        chips.append(
+          target
+            ? button(binding.name, () => inspect(graph, target, id ?? undefined), "chip")
+            : el("span", "chip muted", binding.name),
+        );
+      }
+      card.append(chips);
     }
-    card.append(button("View declaration", () => code(graph, from, d.range), "link", "code"));
+    card.append(button("View in code", () => code(graph, from, d.range), "link", "code"));
     return card;
   }
   function bundle(graph: Graph, links: Link[]) {
     select();
-    start("Connection", `Static declarations · ${graph.index.revision.slice(7, 15)}`);
-    section("Evidence", links, (link) => dependency(graph, link));
+    const first = links[0];
+    const fromGroup = first ? basename(first.from.path) : "";
+    const toGroup = first?.to ? basename(first.to.path) : (first?.declaration.specifier ?? "");
+    const title =
+      links.length === 1 && first ? `${fromGroup} → ${toGroup}` : `${links.length} links`;
+    start(title, links.length === 1 && first ? first.from.path : "");
+    section("Imports & exports", links, (link) => dependency(graph, link));
   }
   function inspect(graph: Graph, file: IndexedModule, symbolId?: string, back?: () => void) {
     inspected = symbolId ? { file: file.id, symbol: symbolId } : { file: file.id };
@@ -150,54 +164,66 @@ export function inspector(begin: (id: string) => void, canTrace: (id: string) =>
     const symbol = file.symbols.find((s) => s.id === symbolId);
     if (symbol) {
       start(symbol.name, file.path);
-      body.append(
+      const actions = el("div", "inspector-actions");
+      actions.append(
         button(
-          back ? "Back to finding" : "Module details",
+          back ? "Back to issue" : "Back to file",
           back ?? (() => inspect(graph, file)),
           "link",
           "back",
         ),
       );
       if (canTrace(symbol.id)) {
-        body.append(button("Trace function", () => begin(symbol.id), "link", "trace"));
+        actions.append(button("Trace calls", () => begin(symbol.id), "primary-inline", "trace"));
       }
-      section("Declarations", symbol.declarations, (d) =>
-        button(d.kind, () => code(graph, file, d.range, back), "link", "code"),
-      );
-      const uses = graph.index.modules.flatMap((m) =>
-        m.references
-          .filter((r) => r.target === symbol.id)
-          .map((r) => ({ file: m, range: r.range })),
-      );
-      section("Identifier uses", uses, (u) =>
-        button(
-          `${u.file.path} · ${u.range.start}`,
-          () => code(graph, u.file, u.range, back),
-          "link",
-          "code",
-        ),
-      );
+      body.append(actions);
+      const firstDecl = symbol.declarations[0];
+      if (firstDecl) {
+        body.append(
+          button("View definition", () => code(graph, file, firstDecl.range, back), "link", "code"),
+        );
+      }
+      const byFile = new Map<string, { file: IndexedModule; ranges: SourceRange[] }>();
+      for (const m of graph.index.modules) {
+        for (const r of m.references) {
+          if (r.target !== symbol.id) continue;
+          const entry = byFile.get(m.id) ?? { file: m, ranges: [] };
+          entry.ranges.push(r.range);
+          byFile.set(m.id, entry);
+        }
+      }
+      section("Used in", [...byFile.values()], ({ file: user, ranges }) => {
+        const label = ranges.length > 1 ? `${user.path} (${ranges.length}×)` : user.path;
+        const btn = button(label, () => code(graph, user, ranges[0], back), "link", "code");
+        btn.title = user.path;
+        return btn;
+      });
       return;
     }
     start(basename(file.path), file.path);
-    body.append(button("View source", () => code(graph, file), "link", "code"));
+    body.append(button("View code", () => code(graph, file), "link", "code"));
     section("Symbols", file.symbols, (s) =>
       button(s.name, () => inspect(graph, file, s.id), "link", "code"),
     );
-    section("Outgoing", file.dependencies, (d) =>
-      button(
-        d.specifier + (d.target ? "" : " · unresolved"),
-        () =>
-          bundle(graph, [
-            { from: file, to: d.target ? graph.files.get(d.target) : undefined, declaration: d },
-          ]),
+    section("Imports", file.dependencies, (d) => {
+      const resolved = d.target ? graph.files.get(d.target) : undefined;
+      const label = resolved
+        ? basename(resolved.path)
+        : `${d.specifier} · ${classifySpecifier(d.specifier)}`;
+      const btn = button(
+        label,
+        () => bundle(graph, [{ from: file, to: resolved, declaration: d }]),
         "link",
         "arrow",
-      ),
-    );
-    section("Incoming", graph.incoming.get(file.id) ?? [], (link) =>
-      button(link.from.path, () => bundle(graph, [link]), "link", "back"),
-    );
+      );
+      btn.title = resolved?.path ?? d.specifier;
+      return btn;
+    });
+    section("Imported by", graph.incoming.get(file.id) ?? [], (link) => {
+      const btn = button(link.from.path, () => bundle(graph, [link]), "link", "back");
+      btn.title = link.from.path;
+      return btn;
+    });
   }
   return { close, inspect, bundle, start, section, code, current: () => inspected };
 }

@@ -173,7 +173,7 @@ function render(refit: boolean): void {
     back = get("back"),
     rows = get("rows");
   back.hidden = !group;
-  back.replaceChildren(icon("back"), `Architecture / ${group?.name ?? ""}`);
+  back.replaceChildren(icon("back"), `Map / ${group?.name ?? ""}`);
   rows.hidden = !list;
   get("workspace").classList.toggle("listing", list);
   get("map").setAttribute("aria-pressed", String(!list));
@@ -186,17 +186,17 @@ function render(refit: boolean): void {
     count = Math.ceil(links.length / 60);
     if (page >= count) page = 0;
     rows.scrollTop = 0;
-    rows.replaceChildren(el("h3", "", `${links.length} declarations · source → target`));
+    rows.replaceChildren(el("h3", "", `${links.length} ${links.length === 1 ? "link" : "links"}`));
     for (const link of links.slice(page * 60, page * 60 + 60)) {
       const b = button(link.from.path, () => panel.bundle(model, [link]), "listrow");
       b.append(
-        el("small", "", link.declaration.kind),
+        el("small", "", link.declaration.kind === "re-export" ? "re-export" : "import"),
         icon("arrow"),
-        el("span", "label", link.to?.path ?? `${link.declaration.specifier} · unresolved`),
+        el("span", "label", link.to?.path ?? link.declaration.specifier),
       );
       rows.append(b);
     }
-    if (!links.length) rows.append(el("p", "", "No declarations match this view."));
+    if (!links.length) rows.append(el("p", "", "No links match this filter."));
   } else {
     count = Math.ceil((group?.files.length ?? model.groups.size) / pageSize);
     if (page >= count) page = 0;
@@ -310,6 +310,7 @@ function search() {
   for (const file of graph.files.values()) {
     const go = (id?: string) => {
       palette.close();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       if (tracing && id) {
         beginTrace(id);
         return;
@@ -338,7 +339,7 @@ function search() {
 function openPalette(forTrace: boolean) {
   tracing = forTrace;
   if (query instanceof HTMLInputElement && palette instanceof HTMLDialogElement) {
-    query.placeholder = tracing ? "Choose a function to trace" : "Search paths and symbols";
+    query.placeholder = tracing ? "Pick a function to trace" : "Search files, functions, or types";
     query.setAttribute("aria-label", query.placeholder);
     query.value = "";
     search();
@@ -358,7 +359,9 @@ if (query instanceof HTMLInputElement) {
     const items = [...document.querySelectorAll<HTMLButtonElement>("#results button")];
     if (e.key === "Enter") {
       e.preventDefault();
-      items[0]?.click();
+      e.stopPropagation();
+      const first = items[0];
+      if (first) queueMicrotask(() => first.click());
     }
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -439,17 +442,23 @@ async function update(force = false) {
       graph = graphOf(index);
       void loadEntries(graph);
       get("repo").textContent = index.repository;
-      get("revision").replaceChildren(icon("repo"), index.revision.slice(7, 17));
+      get("revision").textContent = "";
       get("revision").title = index.revision;
       const symbols = graph.symbols.size;
-      const gaps = graph.links.filter((l) => !l.to).length;
+      const external = graph.links.filter(
+        (l) => !l.to && !l.declaration.specifier.startsWith("."),
+      ).length;
+      const missing = graph.links.filter(
+        (l) => !l.to && l.declaration.specifier.startsWith("."),
+      ).length;
       const modules = index.modules.length;
       const links = graph.links.length;
       get("stats").textContent = [
-        `${modules} ${modules === 1 ? "module" : "modules"}`,
+        `${modules} ${modules === 1 ? "file" : "files"}`,
         `${symbols} ${symbols === 1 ? "symbol" : "symbols"}`,
-        `${links} ${links === 1 ? "dependency" : "dependencies"}`,
-        `${gaps} unresolved`,
+        `${links} ${links === 1 ? "link" : "links"}`,
+        ...(external ? [`${external} external`] : []),
+        ...(missing ? [`${missing} missing`] : []),
       ].join("   ·   ");
       tree(graph);
       if (palette instanceof HTMLDialogElement && palette.open) search();

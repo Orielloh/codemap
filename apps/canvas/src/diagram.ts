@@ -107,6 +107,39 @@ export function diagram(actions: Actions) {
     scale = next;
     transform();
   }
+  let hovered: string | undefined;
+  function updateHover(key?: string) {
+    if (selection || review) key = undefined;
+    if (hovered === key) return;
+    hovered = key;
+    const neighbors = new Set<string>();
+    if (hovered) {
+      neighbors.add(hovered);
+      for (const wire of world.querySelectorAll<SVGGElement>(".wire")) {
+        const from = wire.dataset["from"] ?? "";
+        const to = wire.dataset["to"] ?? "";
+        const out = from === hovered;
+        const incoming = to === hovered;
+        wire.classList.toggle("hover-out", out);
+        wire.classList.toggle("hover-in", incoming);
+        wire.classList.toggle("hover-dim", !out && !incoming);
+        if (out && to) neighbors.add(to);
+        if (incoming && from) neighbors.add(from);
+      }
+      for (const node of world.querySelectorAll<HTMLElement>(".node")) {
+        const id = node.dataset["key"] ?? "";
+        node.classList.toggle("hover-dim", !neighbors.has(id));
+        node.classList.toggle("hover-neighbor", id !== hovered && neighbors.has(id));
+      }
+    } else {
+      for (const wire of world.querySelectorAll<SVGGElement>(".wire")) {
+        wire.classList.remove("hover-out", "hover-in", "hover-dim");
+      }
+      for (const node of world.querySelectorAll<HTMLElement>(".node")) {
+        node.classList.remove("hover-dim", "hover-neighbor");
+      }
+    }
+  }
   function drawEdges() {
     const layer = svg("svg", { class: "wires", width: 1, height: 1 });
     const overlay = selection && traceMap(graph, selection);
@@ -123,6 +156,20 @@ export function diagram(actions: Actions) {
       const count = calls ? (calls.observed ?? calls.sites.length) : links.length;
       if (!count) continue;
       const runtimeEdge = calls?.observed !== undefined;
+      const fromName = basename(bundle.from);
+      const toName = basename(bundle.to);
+      const unit = calls
+        ? runtimeEdge
+          ? count === 1
+            ? "observed call"
+            : "observed calls"
+          : count === 1
+            ? "call"
+            : "calls"
+        : count === 1
+          ? "import"
+          : "imports";
+      const edgeLabel = `${fromName} → ${toName} (${count} ${unit})`;
       const g = svg("g", {
         class: calls
           ? "wire call" +
@@ -134,10 +181,13 @@ export function diagram(actions: Actions) {
             : "wire",
         tabindex: 0,
         role: "button",
-        "aria-label": `${bundle.from} to ${bundle.to}, ${count} ${
-          calls ? (runtimeEdge ? "observed calls" : "call sites") : "declarations"
-        }`,
+        "data-from": bundle.from,
+        "data-to": bundle.to,
+        "aria-label": edgeLabel,
       });
+      g.append(svg("title"));
+      const tip = g.lastChild;
+      if (tip) tip.textContent = edgeLabel;
       const open = () => {
         if (calls) {
           selection?.choose(calls.sites);
@@ -191,11 +241,21 @@ export function diagram(actions: Actions) {
     }
     world.querySelector(".wires")?.remove();
     world.prepend(layer);
+    if (selection || review) updateHover(undefined);
+    else if (hovered) {
+      const key = hovered;
+      hovered = undefined;
+      updateHover(key);
+    }
   }
   function tile(node: Node, box: Box) {
     const { group, file } = node;
     const section = el("div", `node ${category(group.name)}`);
     section.dataset["key"] = node.key;
+    section.onpointerenter = () => updateHover(node.key);
+    section.onpointerleave = () => {
+      if (hovered === node.key) updateHover(undefined);
+    };
     position(section, box);
     section.style.height = `${portrait.matches ? portraitWidth : box.height}px`;
     section.style.width = `${portrait.matches ? box.height : width}px`;
@@ -350,7 +410,12 @@ export function diagram(actions: Actions) {
     const vw = viewport.clientWidth,
       vh = viewport.clientHeight;
     if (!vw || !vh) return;
-    if (!lastSize.width || !lastSize.height) {
+    if (
+      !lastSize.width ||
+      !lastSize.height ||
+      Math.abs(vw - lastSize.width) > 160 ||
+      Math.abs(vh - lastSize.height) > 160
+    ) {
       lastSize = { width: vw, height: vh };
       if (boxes.size) fit();
       return;

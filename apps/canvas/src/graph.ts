@@ -12,6 +12,20 @@ export type Bundle = { from: string; to: string; links: Link[] };
 
 export const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
+export function classifySpecifier(specifier: string) {
+  if (specifier.startsWith("node:")) return "Node built-in";
+  if (specifier.startsWith("./") || specifier.startsWith("../")) return "Missing file";
+  return "External package";
+}
+
+export function lineNumberAt(text: string, offset: number) {
+  let line = 1;
+  for (let i = 0; i < offset && i < text.length; i++) {
+    if (text[i] === "\n") line++;
+  }
+  return line;
+}
+
 export function matches(link: Link, lens: Lens) {
   const d = link.declaration;
   switch (lens) {
@@ -61,7 +75,7 @@ export function graphOf(index: ProjectIndex) {
 }
 
 export type Graph = ReturnType<typeof graphOf>;
-export const pageSize = 24;
+export const pageSize = 48;
 
 export function project(graph: Graph, focus: Group | undefined, page: number) {
   const all = focus

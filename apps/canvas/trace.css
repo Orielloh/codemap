@@ -1,5 +1,4 @@
 @layer trace {
-  #trace,
   #slice {
     background: #245de4;
     color: white;
@@ -7,9 +6,21 @@
     padding: 7px 12px;
     font-size: 13px;
   }
-  #trace:hover,
   #slice:hover {
     background: #154dc8;
+  }
+  #trace-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .step-toggle {
+    font-size: 12px;
+    color: var(--blue);
+    padding: 2px 6px;
+    font-weight: 500;
   }
   #flow {
     width: clamp(284px, 22vw, 360px);

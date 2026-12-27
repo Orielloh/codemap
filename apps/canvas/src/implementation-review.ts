@@ -109,13 +109,7 @@ export function reviewImplementation(view: Workspace, body: HTMLElement, signal:
       () => view.show({ kind: "link", id: change.declaration }),
       "dependency",
     );
-    item.prepend(
-      el(
-        "small",
-        "",
-        `${link.from.path} · offset ${link.declaration.range.start} · ${link.declaration.specifier}`,
-      ),
-    );
+    item.prepend(el("small", "", `${link.from.path} · ${link.declaration.specifier}`));
     body.append(item);
   }
   body.append(

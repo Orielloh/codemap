@@ -165,7 +165,7 @@ export function workbench(
     request?.abort();
     request = new AbortController();
     const context = draft.base.context;
-    version.textContent = `Draft v${draft.head} · ${context ? context.repository + " / " + context.revision.slice(7, 17) : "Blank base"} · No source changes`;
+    version.textContent = `Draft v${draft.head} · ${context ? context.repository : "Blank canvas"}`;
     warning.hidden = !view.locked;
     undo.disabled = !draft.head;
     redo.disabled = !draft.canRedo;

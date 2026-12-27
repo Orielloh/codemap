@@ -101,22 +101,11 @@ function evidence(
 ) {
   const { graph } = model;
   const { finding, rule } = review;
-  panel.start(finding.title, `${rule.category} · ${rule.severity} · ${rule.confidence}`);
+  panel.start(finding.title, `${rule.severity} · ${labels[finding.rule]}`);
   const body = get("details");
-  body.append(
-    el("p", "description", finding.detail),
-    el("small", "", `${rule.evidence} evidence · ${graph.index.revision.slice(7, 15)}`),
-  );
+  body.append(el("p", "description", finding.detail));
   body.append(...traceButtons(model, review.names, begin));
-  body.append(
-    el("h3", "", "Interpretation"),
-    el("p", "", rule.caveat),
-    el("h3", "", "Review"),
-    el("p", "", rule.action),
-    el("h3", "", "Verification"),
-    el("p", "", rule.verify),
-  );
-  panel.section("Implementations", finding.symbols, (id) => {
+  panel.section("Functions", finding.symbols, (id) => {
     const symbol = graph.symbols.get(id);
     if (!symbol) throw new Error("Missing diagnostic symbol");
     return button(
@@ -126,7 +115,7 @@ function evidence(
       "code",
     );
   });
-  panel.section("Declarations", finding.links, (id) => {
+  panel.section("Imports", finding.links, (id) => {
     const link = graph.declarations.get(id);
     if (!link) throw new Error("Missing diagnostic declaration");
     const { from, to, declaration } = link;
@@ -141,10 +130,10 @@ function evidence(
   components?.forEach((part, i) => {
     for (const id of part) sets.set(id, i + 1);
   });
-  panel.section("Modules", finding.modules, (id) => {
+  panel.section("Files", finding.modules, (id) => {
     const file = graph.files.get(id);
     if (!file) throw new Error("Missing diagnostic module");
-    const prefix = sets.has(id) ? `Set ${sets.get(id)} · ` : "";
+    const prefix = sets.has(id) ? `Group ${sets.get(id)} · ` : "";
     return button(
       prefix + file.path,
       () => panel.code(graph, file, undefined, back),
@@ -152,6 +141,14 @@ function evidence(
       "code",
     );
   });
+  const guidance = el("details", "health-guidance");
+  guidance.append(
+    el("summary", "", "Why this matters & how to verify"),
+    el("p", "", rule.caveat),
+    el("p", "", rule.action),
+    el("p", "", rule.verify),
+  );
+  body.append(guidance);
 }
 
 export function healthPanel(
@@ -194,8 +191,11 @@ export function healthPanel(
     list.scrollTop = 0;
     const count = items.filter((i) => i.rule.severity === "Required").length;
     const reviewCount = items.filter((i) => i.rule.severity === "Review").length;
-    summary.textContent = `Showing ${items.length} of ${data.results.length} · ${count} required · ${reviewCount} for review`;
-    if (!items.length) list.append(el("p", "", "No results in this view."));
+    summary.textContent =
+      items.length === data.results.length
+        ? `${items.length} total · ${count} required · ${reviewCount} to review`
+        : `${items.length} shown (of ${data.results.length}) · ${count} required · ${reviewCount} to review`;
+    if (!items.length) list.append(el("p", "", "No issues match these filters."));
     let shown = 0;
     const more = button("Show more", append, "link");
     function append() {

@@ -40,34 +40,29 @@ export function sandbox() {
     const bar = el("div", "draft-bar");
     bar.append(
       icon("design"),
-      el("strong", "", "Proposal sandbox"),
+      el("strong", "", "Architecture draft"),
       button("Close", () => dialog.close(), "", "x"),
     );
     const form = el("form");
-    const objective = input("Route uploads through a shared gateway");
-    const check = input("Authorized uploads preserve their original output");
+    const objective = input("e.g. Route uploads through a shared gateway");
+    const check = input("e.g. Existing uploads keep the same output");
+    check.required = false;
     const basis = el("select");
     const model = live ? graph : undefined;
-    if (model)
-      basis.append(
-        new Option(
-          `Indexed · ${model.index.repository} / ${model.index.revision.slice(7, 17)}`,
-          "indexed",
-        ),
-      );
-    basis.append(new Option("Blank architecture", "blank"));
+    if (model) basis.append(new Option(`Current codebase (${model.index.repository})`, "indexed"));
+    basis.append(new Option("Blank canvas", "blank"));
     const message = el("div", "design-error");
     message.setAttribute("role", "alert");
-    const create = submit("Start proposal");
+    const create = submit("Start draft");
     const open = el("input");
     open.type = "file";
     open.accept = ".json,application/json";
-    const load = button("Open proposal JSON", () => open.click(), "plain", "folder");
+    const load = button("Open saved draft", () => open.click(), "plain", "folder");
     open.hidden = true;
     form.append(
-      field("Starting point", basis),
-      field("Objective", objective),
-      field("Acceptance check", check),
+      field("Start from", basis),
+      field("Goal", objective),
+      field("Success check (optional)", check),
       message,
       create,
     );
@@ -93,7 +88,11 @@ export function sandbox() {
         const base = proposalBase(current?.index, report);
         const draft = file
           ? Proposal.restore(base, value)
-          : new Proposal(base, objective.value.trim(), check.value.trim());
+          : new Proposal(
+              base,
+              objective.value.trim(),
+              check.value.trim() || "Preserve existing behavior",
+            );
         active = workbench(dialog, draft, current, report, discard);
         active.mount();
       } catch (error) {
@@ -106,7 +105,7 @@ export function sandbox() {
               : "Could not open this proposal.";
       } finally {
         create.disabled = load.disabled = basis.disabled = false;
-        create.textContent = "Start proposal";
+        create.textContent = "Start draft";
         open.value = "";
       }
     }
@@ -120,11 +119,7 @@ export function sandbox() {
     };
     intro.append(
       bar,
-      el(
-        "p",
-        "",
-        "Explore changes in this tab. Export the draft to keep its versions after a reload.",
-      ),
+      el("p", "", "Sketch architecture changes safely without touching source files."),
       form,
       open,
       load,

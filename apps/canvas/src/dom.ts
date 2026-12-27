@@ -67,7 +67,6 @@ export function button(label: string, action: () => void, cls = "", glyph?: stri
   b.type = "button";
   if (glyph) b.append(icon(glyph));
   b.append(el("span", "label", label));
-  b.title = label;
   b.onclick = action;
   return b;
 }

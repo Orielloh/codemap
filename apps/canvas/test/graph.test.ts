@@ -3,7 +3,15 @@ import { test } from "node:test";
 import type { IndexedModule, ModuleDependency, ProjectIndex, Step } from "@codemap/air";
 import { diagnose, Proposal, proposalBase } from "@codemap/air";
 import { validTrace } from "../dist/data.js";
-import { graphOf, layout, matches, pageSize, project } from "../dist/graph.js";
+import {
+  classifySpecifier,
+  graphOf,
+  layout,
+  lineNumberAt,
+  matches,
+  pageSize,
+  project,
+} from "../dist/graph.js";
 import { healthModel, validReport } from "../dist/health-model.js";
 import { describe, visibleComponents, wires } from "../dist/proposal-view.js";
 import { routes } from "../dist/routes.js";
@@ -372,4 +380,16 @@ test("runtime overlay projects only observed calls, flags failures and mutes une
   assert.equal(overlay.failed.has("b"), true);
   assert.equal(overlay.failed.has("a"), true);
   assert.equal(overlay.failed.has("c"), false);
+});
+
+test("code-view classifies specifiers cleanly and computes 1-based line numbers", () => {
+  assert.equal(classifySpecifier("node:fs"), "Node built-in");
+  assert.equal(classifySpecifier("./missing.js"), "Missing file");
+  assert.equal(classifySpecifier("../other.ts"), "Missing file");
+  assert.equal(classifySpecifier("typescript"), "External package");
+  assert.equal(classifySpecifier("@scope/pkg"), "External package");
+  const sample = "line1\nline2\r\nline3";
+  assert.equal(lineNumberAt(sample, 0), 1);
+  assert.equal(lineNumberAt(sample, 6), 2);
+  assert.equal(lineNumberAt(sample, 13), 3);
 });

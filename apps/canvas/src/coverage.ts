@@ -20,16 +20,14 @@ export function evaluationGuide(model: Graph, trace: FunctionTrace, runtime = fa
     new Set(trace.steps.map((step) => step.symbol)),
   );
   details.append(
-    el("summary", "", `Run locally · ${direct.length} direct · ${related.length} related`),
+    el(
+      "summary",
+      "",
+      `Record a run (${direct.length} matching ${direct.length === 1 ? "test" : "tests"}${related.length ? ` · ${related.length} related` : ""})`,
+    ),
   );
   if (!direct.length && !related.length && !other.length) {
-    details.append(
-      el(
-        "p",
-        "",
-        "No indexed .test.ts or .spec.ts suite. Add a trusted node:test suite to measure this functionality.",
-      ),
-    );
+    details.append(el("p", "", "No .test.ts or .spec.ts files found in this project."));
     return details;
   }
   const suite = el("select");
@@ -83,7 +81,7 @@ export function coveragePanel(
   picker.type = "file";
   picker.accept = ".json";
   picker.hidden = true;
-  const load = button("Load report", () => picker.click(), "link", "folder");
+  const load = button("Open coverage JSON", () => picker.click(), "link", "folder");
   const filter = el("select");
   filter.setAttribute("aria-label", "Coverage filter");
   for (const name of ["All paths", "Gaps", "Observed", "Unknown"])
@@ -144,14 +142,14 @@ export function coveragePanel(
       selectedCase(),
     );
     const count = report
-      ? `${observed} / ${plan.targets.length} observed`
-      : "No execution evidence";
+      ? `${observed} / ${plan.targets.length} covered`
+      : "No coverage loaded yet";
     metrics.replaceChildren(
       el("strong", "", count),
       el(
         "div",
         "",
-        `${missing} ${report ? "unobserved" : "unmeasured"} · ${plan.unknown.length} unknown`,
+        `${missing} ${report ? "uncovered" : "not measured"}${plan.unknown.length ? ` · ${plan.unknown.length} dynamic` : ""}`,
       ),
     );
     if (plan.truncated)
@@ -214,7 +212,7 @@ export function coveragePanel(
     try {
       if (file.size > 1024 * 1024) throw new Error("Report exceeds 1 MiB.");
       report = readEvaluation(JSON.parse(await file.text()), model.index, trace);
-      notice.textContent = `${report.suite} · ${report.cases.length} passed twice · Node ${report.node} · ${report.recordedAt.slice(0, 10)}. Unauthenticated import. Assertions may check other behavior.`;
+      notice.textContent = `${report.suite} · ${report.cases.length} passed · Node ${report.node}`;
     } catch (error) {
       report = undefined;
       notice.textContent =
@@ -234,7 +232,7 @@ export function coveragePanel(
       render();
     }
   };
-  notice.textContent = "Load a local evaluation to compare passing tests with this forward trace.";
+  notice.textContent = "Open a coverage JSON report to see which paths your tests exercise.";
   render();
   return { select };
 }

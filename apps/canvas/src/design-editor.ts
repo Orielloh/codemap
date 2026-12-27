@@ -68,10 +68,10 @@ function addPort(view: Workspace, component: string) {
   const pair = el("div", "pair");
   pair.append(field("Direction", direction), field("Channel", channel));
   form.append(
-    field("Port name", name),
+    field("Interface name", name),
     pair,
-    field("Payload contract", contract),
-    submit("Declare port"),
+    field("Contract (e.g. Document@1)", contract),
+    submit("Add interface"),
   );
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -108,8 +108,8 @@ function component(view: Workspace, body: HTMLElement, id: string) {
       if (!edge) continue;
       const declaration = view.graph?.declarations.get(key)?.declaration;
       const label = declaration
-        ? `${draft.design.removed.has(key) ? "Removed · " : ""}${declaration.kind} · offset ${declaration.range.start}`
-        : "Proposed";
+        ? `${draft.design.removed.has(key) ? "Removed · " : ""}${declaration.kind === "re-export" ? "Re-export" : "Import"}`
+        : "Added";
       const link = button(
         pathOf(draft, edge.to),
         () => view.show({ kind: "link", id: key }),
@@ -130,13 +130,7 @@ function inspectLink(view: Workspace, body: HTMLElement, id: string, signal: Abo
   if (!edge) return;
   const added = draft.design.connections.get(id);
   const removed = draft.design.removed.has(id);
-  body.append(
-    el(
-      "h4",
-      "",
-      removed ? "Proposed removal" : added ? "Proposed connection" : "Indexed declaration",
-    ),
-  );
+  body.append(el("h4", "", removed ? "Removed link" : added ? "Added link" : "Existing import"));
   for (const [direction, key] of [
     ["From", edge.from],
     ["To", edge.to],
@@ -191,12 +185,7 @@ function inspectLink(view: Workspace, body: HTMLElement, id: string, signal: Abo
       "primary",
       "arrow",
     ),
-    button(
-      "Propose disconnect",
-      () => view.record({ kind: "disconnect", link: id }),
-      "danger",
-      "minus",
-    ),
+    button("Remove link", () => view.record({ kind: "disconnect", link: id }), "danger", "minus"),
   );
 }
 
