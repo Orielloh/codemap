@@ -1,5 +1,6 @@
 import {
   analyzeArchitectureIntent,
+  analyzeFolderBoundaries,
   buildFeatureMap,
   buildLogicDiagram,
   diagnose,
@@ -184,6 +185,9 @@ export function semanticQueries(
   function intent(signal?: AbortSignal) {
     return analyzeArchitectureIntent(index, diagnostics(signal));
   }
+  function folders(signal?: AbortSignal) {
+    return analyzeFolderBoundaries(index, intent(signal));
+  }
   function featureCatalog(signal?: AbortSignal) {
     const report = diagnostics(signal);
     const arch = analyzeArchitectureIntent(index, report);
@@ -286,6 +290,7 @@ export function semanticQueries(
     diagnostics,
     fileLogic,
     intent,
+    folders,
     featureCatalog,
     featureMap,
   };

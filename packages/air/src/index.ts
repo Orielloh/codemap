@@ -31,6 +31,14 @@ export {
   type FeatureStage,
 } from "./feature-map.js";
 export {
+  analyzeFolderBoundaries,
+  type CohesionGrade,
+  directoryOf,
+  type FolderAnalysis,
+  type FolderBoundary,
+  type PlacementCandidate,
+} from "./folders.js";
+export {
   type ArchitectureIntent,
   analyzeArchitectureIntent,
   type GroupIntent,

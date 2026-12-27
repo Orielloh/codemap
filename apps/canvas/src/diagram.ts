@@ -5,9 +5,14 @@ import {
   type Box,
   type Bundle,
   basename,
+  computeFolderFrames,
   type FlowDirection,
+  type FolderFrame,
+  folderOfNode,
+  type Graph,
   type Lens,
   layout,
+  layoutWithFolders,
   matches,
   maxRows,
   type Node,
@@ -49,10 +54,13 @@ export function diagram(actions: Actions) {
   let selection: TraceSelection | undefined;
   let review: Review | undefined;
   let boxes = new Map<string, Box>();
+  let folderFrames: FolderFrame[] = [];
   let customBounds: DeepBounds | undefined;
   let graph: Projection = { nodes: [], bundles: [] };
+  let fullGraph: Graph | undefined;
   let intent: ArchitectureIntent | undefined;
   let flowDirection: FlowDirection = "provides";
+  let showFolders = true;
   let lens: Lens = "all";
   let offset = { x: 0, y: 0 },
     scale = 1;
@@ -78,11 +86,20 @@ export function diagram(actions: Actions) {
     if (customBounds) return customBounds;
     const list = [...boxes.values()];
     const labels = paths.map((p) => p.label);
-    const x = Math.min(...list.map((b) => b.x), ...labels.map((p) => p.x - 12));
-    const y = Math.min(...list.map((b) => b.y), ...labels.map((p) => p.y - 12));
-    const w = Math.max(...list.map((b) => b.x + span()), ...labels.map((p) => p.x + 12)) - x;
-    const h = Math.max(...list.map((b) => b.y + b.height), ...labels.map((p) => p.y + 12)) - y;
-    return portrait.matches ? { x: y, y: x, w: h, h: w } : { x, y, w, h };
+    const frameXs = folderFrames.flatMap((f) => [f.x, f.x + f.width]);
+    const frameYs = folderFrames.flatMap((f) => [f.y, f.y + f.height]);
+    const rawX = Math.min(...list.map((b) => b.x), ...labels.map((p) => p.x - 12));
+    const rawY = Math.min(...list.map((b) => b.y), ...labels.map((p) => p.y - 12));
+    const rawMaxX = Math.max(...list.map((b) => b.x + span()), ...labels.map((p) => p.x + 12));
+    const rawMaxY = Math.max(...list.map((b) => b.y + b.height), ...labels.map((p) => p.y + 12));
+    const base = portrait.matches
+      ? { x: rawY, y: rawX, maxX: rawMaxY, maxY: rawMaxX }
+      : { x: rawX, y: rawY, maxX: rawMaxX, maxY: rawMaxY };
+    const x = Math.min(base.x, ...frameXs);
+    const y = Math.min(base.y, ...frameYs);
+    const w = Math.max(base.maxX, ...frameXs) - x;
+    const h = Math.max(base.maxY, ...frameYs) - y;
+    return { x, y, w, h };
   };
   function transform() {
     world.style.transform = `translate(${offset.x}px,${offset.y}px) scale(${scale})`;
@@ -107,6 +124,18 @@ export function diagram(actions: Actions) {
         mini.append(svg("rect", { x: ix, y: iy, width: iw, height: ih, rx: 10, class: "layers" }));
       }
     } else {
+      for (const frame of folderFrames) {
+        mini.append(
+          svg("rect", {
+            x: frame.x,
+            y: frame.y,
+            width: frame.width,
+            height: frame.height,
+            rx: 12,
+            class: "mini-folder",
+          }),
+        );
+      }
       for (const node of graph.nodes) {
         const box = boxes.get(node.key);
         if (box)
@@ -227,6 +256,12 @@ export function diagram(actions: Actions) {
       const runtimeEdge = calls?.observed !== undefined;
       const fromName = basename(bundle.from);
       const toName = basename(bundle.to);
+      const fromNode = graph.nodes.find((n) => n.key === bundle.from);
+      const toNode = graph.nodes.find((n) => n.key === bundle.to);
+      const fromFolder = fromNode ? folderOfNode(fromNode) : undefined;
+      const toFolder = toNode ? folderOfNode(toNode) : undefined;
+      const crossFolder = !calls && !!fromFolder && !!toFolder && fromFolder !== toFolder;
+      const boundarySuffix = crossFolder ? " · crosses folder boundary" : "";
       const edgeLabel = calls
         ? `${fromName} → ${toName} (${count} ${
             runtimeEdge
@@ -238,8 +273,8 @@ export function diagram(actions: Actions) {
                 : "calls"
           })`
         : flowDirection === "provides"
-          ? `${fromName} supplies ${count} ${count === 1 ? "link" : "links"} → ${toName}`
-          : `${fromName} imports ${count} ${count === 1 ? "link" : "links"} from ${toName}`;
+          ? `${fromName} supplies ${count} ${count === 1 ? "link" : "links"} → ${toName}${boundarySuffix}`
+          : `${fromName} imports ${count} ${count === 1 ? "link" : "links"} from ${toName}${boundarySuffix}`;
       const g = svg("g", {
         class: calls
           ? "wire call" +
@@ -248,7 +283,9 @@ export function diagram(actions: Actions) {
             (calls.active ? " current" : "")
           : review
             ? "wire evidence"
-            : "wire",
+            : crossFolder
+              ? "wire cross-folder"
+              : "wire",
         tabindex: 0,
         role: "button",
         "data-from": bundle.from,
@@ -359,11 +396,20 @@ export function diagram(actions: Actions) {
     section.append(heading);
     const modIntent = file ? intent?.modules[file.id] : undefined;
     const groupIntent = !file ? intent?.groups[group.key] : undefined;
+    const placement = file ? fullGraph?.folders.misplacedByModule[file.id] : undefined;
+    if (placement) section.classList.add("misplaced");
     if (modIntent || groupIntent) {
       const meta = el("div", "node-meta");
+      const badgeRow = el("div", "node-badge-row");
       const badgeTone = modIntent ? modIntent.role : (groupIntent?.kind ?? "package");
       const badgeText = modIntent ? modIntent.roleLabel : (groupIntent?.roleLabel ?? "Module");
-      meta.append(el("span", `role-badge role-${badgeTone}`, badgeText));
+      badgeRow.append(el("span", `role-badge role-${badgeTone}`, badgeText));
+      if (placement) {
+        const flag = el("span", "misplaced-pill", "Move?");
+        flag.title = placement.reason;
+        badgeRow.append(flag);
+      }
+      meta.append(badgeRow);
       const summaryText = modIntent ? modIntent.intent : (groupIntent?.summary ?? "");
       if (summaryText) {
         const desc = el("p", "node-intent", summaryText);
@@ -423,25 +469,79 @@ export function diagram(actions: Actions) {
     section.style.left = `${point.x}px`;
     section.style.top = `${point.y}px`;
   }
+  function drawFolderFrames() {
+    for (const existing of world.querySelectorAll(".folder-boundary")) existing.remove();
+    if (!showFolders || !fullGraph) {
+      folderFrames = [];
+      return;
+    }
+    folderFrames = computeFolderFrames(boxes, graph.nodes, fullGraph, portrait.matches);
+    const fragment = document.createDocumentFragment();
+    for (const frame of folderFrames) {
+      const box = el(
+        "section",
+        `folder-boundary grade-${frame.cohesionGrade}${frame.misplacedCount > 0 ? " has-misplaced" : ""}`,
+      );
+      box.style.left = `${frame.x}px`;
+      box.style.top = `${frame.y}px`;
+      box.style.width = `${frame.width}px`;
+      box.style.height = `${frame.height}px`;
+      box.setAttribute("aria-label", `Folder boundary ${frame.label}`);
+      const head = el("div", "folder-boundary-head");
+      head.append(
+        icon("folder"),
+        el("span", "folder-boundary-path", frame.label),
+        el("span", "folder-boundary-count", `${frame.fileCount} files`),
+        el("span", `cohesion-pill grade-${frame.cohesionGrade}`, frame.cohesionLabel),
+      );
+      if (frame.misplacedCount > 0) {
+        const badge = el(
+          "span",
+          "misplaced-pill",
+          `${frame.misplacedCount} ${frame.misplacedCount === 1 ? "move?" : "moves?"}`,
+        );
+        badge.title = `${frame.misplacedCount} file(s) inside ${frame.path} have stronger ties to another folder.`;
+        head.append(badge);
+      }
+      box.append(head);
+      fragment.append(box);
+    }
+    world.prepend(fragment);
+  }
   function move(section: HTMLElement, key: string, box: Box) {
     if (!pins.has(key)) section.querySelector(".heading svg:last-child")?.replaceWith(icon("pin"));
     pins.set(key, { x: box.x, y: box.y });
     position(section, box);
     get("reset").hidden = false;
+    drawFolderFrames();
     drawEdges();
     transform();
   }
   function show(
     next: Projection,
     refit: boolean,
-    meta?: { intent?: ArchitectureIntent; flow?: FlowDirection },
+    meta?: {
+      graph?: Graph;
+      intent?: ArchitectureIntent;
+      flow?: FlowDirection;
+      showFolders?: boolean;
+    },
   ) {
     customBounds = undefined;
     showCue();
     graph = next;
+    if (meta?.graph) fullGraph = meta.graph;
     if (meta?.intent) intent = meta.intent;
     if (meta?.flow) flowDirection = meta.flow;
-    boxes = layout(graph, portrait.matches);
+    if (meta?.showFolders !== undefined) showFolders = meta.showFolders;
+    if (showFolders && fullGraph) {
+      const laid = layoutWithFolders(graph, fullGraph, portrait.matches);
+      boxes = laid.boxes;
+      folderFrames = laid.frames;
+    } else {
+      boxes = layout(graph, portrait.matches);
+      folderFrames = [];
+    }
     world.replaceChildren();
     for (const node of graph.nodes) {
       const box = boxes.get(node.key);
@@ -449,6 +549,7 @@ export function diagram(actions: Actions) {
       Object.assign(box, pins.get(node.key));
       world.append(tile(node, box));
     }
+    drawFolderFrames();
     drawEdges();
     if (refit && boxes.size) fit();
     else transform();
@@ -460,6 +561,7 @@ export function diagram(actions: Actions) {
   ) {
     showCue();
     boxes = new Map();
+    folderFrames = [];
     paths = [];
     graph = { nodes: [], bundles: [] };
     customBounds = renderCustom(world);
@@ -532,7 +634,10 @@ export function diagram(actions: Actions) {
     const panSurface =
       e.target === viewport ||
       e.target === world ||
-      (e.target instanceof Element && e.target.classList.contains("world-region"));
+      (e.target instanceof Element &&
+        (e.target.classList.contains("world-region") ||
+          e.target.classList.contains("world-parent-frame") ||
+          e.target.classList.contains("folder-boundary")));
     if (e.button !== 0 || !panSurface) return;
     viewport.setPointerCapture(e.pointerId);
     drag = { origin: { x: e.clientX, y: e.clientY }, initial: offset, moved: false };

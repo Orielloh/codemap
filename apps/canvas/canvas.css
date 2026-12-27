@@ -422,6 +422,7 @@
     pointer-events: none;
   }
   #world-expand,
+  #folder-toggle,
   #flow-dir {
     height: 38px;
     padding: 0 12px;
@@ -430,6 +431,7 @@
     color: #364764;
   }
   #world-expand[aria-pressed="true"],
+  #folder-toggle[aria-pressed="true"],
   #flow-dir[aria-pressed="true"] {
     background: #eaf1ff;
     border-color: #b4cbff;
@@ -530,6 +532,14 @@
     fill: var(--accent);
     opacity: 0.58;
   }
+  #mini .mini-folder {
+    fill: #eef3fb;
+    stroke: #9fb0c9;
+    stroke-dasharray: 4 3;
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+    opacity: 0.9;
+  }
   #mini .window {
     fill: #3567f50a;
     stroke: #6191f1;
@@ -562,6 +572,112 @@
   .cube {
     --accent: #14779b;
     --tint: #e6f6fc;
+  }
+  /* Physical Folder Boundary Markers */
+  .folder-boundary {
+    position: absolute;
+    border: 2px dashed #93a9c8;
+    border-radius: 16px;
+    background: #eaf1fb75;
+    z-index: 0;
+    transition:
+      border-color 0.14s ease,
+      background-color 0.14s ease;
+  }
+  .folder-boundary.has-misplaced {
+    border-color: #df9f3d;
+    background: #fff9ec78;
+  }
+  .folder-boundary-head {
+    position: absolute;
+    top: 10px;
+    left: 14px;
+    right: 14px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    pointer-events: auto;
+    user-select: none;
+  }
+  .folder-boundary-head .icon {
+    width: 15px;
+    height: 15px;
+    color: #556b8c;
+    fill: #dce6f7;
+  }
+  .folder-boundary-path {
+    font: 700 12.5px var(--mono);
+    color: #2f4260;
+    letter-spacing: -0.01em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .folder-boundary-count {
+    font-size: 11px;
+    font-weight: 500;
+    color: #6b7d98;
+    white-space: nowrap;
+  }
+  .cohesion-pill {
+    padding: 1.5px 7px;
+    border-radius: 99px;
+    font-size: 10px;
+    font-weight: 600;
+    background: #e9eff8;
+    color: #485b78;
+    white-space: nowrap;
+  }
+  .cohesion-pill.grade-high {
+    background: #e3f7ef;
+    color: #097250;
+  }
+  .cohesion-pill.grade-mixed {
+    background: #e8f0ff;
+    color: #1c4ec4;
+  }
+  .cohesion-pill.grade-low {
+    background: #fef3dc;
+    color: #9e5008;
+  }
+  .compact .folder-boundary {
+    border-width: 3px;
+    border-color: #6d89b3;
+  }
+  .compact .folder-boundary-head {
+    top: 8px;
+    gap: 10px;
+  }
+  .compact .folder-boundary-path {
+    font-size: 22px;
+  }
+  .compact .folder-boundary-count,
+  .compact .cohesion-pill {
+    font-size: 16px;
+    padding: 3px 10px;
+  }
+  .misplaced-pill {
+    padding: 1.5px 6px;
+    border-radius: 99px;
+    font: 700 9.5px var(--mono);
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    background: #fef0d1;
+    color: #a64d07;
+    border: 1px solid #ecc272;
+    white-space: nowrap;
+  }
+  .node-badge-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .node.misplaced {
+    border-color: #df9f3d;
+    box-shadow:
+      0 0 0 2px #fef3dc,
+      0 4px 10px #243b6110;
   }
   .node {
     position: absolute;
@@ -796,6 +912,9 @@
   .wire .arrow {
     fill: var(--line);
   }
+  .wire.cross-folder {
+    --line: #6b84ad;
+  }
   .wire.selected,
   .wire:hover,
   .wire:focus-visible,
@@ -858,12 +977,34 @@
   .world-edge.dim .wline {
     opacity: 0.05;
   }
+  .world-parent-frame {
+    position: absolute;
+    border: 2px dashed #8fa6c7;
+    border-radius: 18px;
+    background: #e9f1fb6e;
+    z-index: 0;
+  }
+  .world-parent-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    font: 700 16px var(--mono);
+    color: #243754;
+  }
+  .world-parent-head .icon {
+    width: 16px;
+    height: 16px;
+    color: #546a8c;
+    fill: #dce6f7;
+  }
   .world-region {
     position: absolute;
     border: 1.5px solid #cad6e8;
     border-radius: 14px;
     background: color-mix(in srgb, var(--tint) 58%, white);
     box-shadow: 0 3px 12px #1c2f500d;
+    z-index: 1;
   }
   .world-region-head {
     width: 100%;
@@ -903,6 +1044,10 @@
       opacity 0.14s ease,
       border-color 0.14s ease,
       box-shadow 0.14s ease;
+  }
+  .world-file.misplaced {
+    border-color: #df9f3d;
+    background: #fffaf0;
   }
   .world-file.role-main-export {
     border-color: #8fb1f7;
@@ -1298,7 +1443,7 @@
 
   /* Eagle-Eye Cinematic Feature Map Mode */
   body:has(#feature-panel:not([hidden]))
-    :is(#explorer, #show, .tabs, .filter, #world-expand, #flow-dir, #depth-bar) {
+    :is(#explorer, #show, .tabs, .filter, #world-expand, #folder-toggle, #flow-dir, #depth-bar) {
     display: none;
   }
   #feature-panel {
@@ -1855,6 +2000,52 @@
     font-size: 12.5px;
     line-height: 1.45;
     color: #2c3e59;
+  }
+  .intent-folder-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px solid #e3eaf5;
+    font: 11.5px var(--mono);
+    color: #465874;
+  }
+  .intent-folder-row .icon {
+    width: 14px;
+    height: 14px;
+    color: #5b7192;
+    fill: #dfe9f8;
+  }
+  .intent-folder-path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-right: auto;
+  }
+  .placement-alert {
+    background: #fff9eb;
+    border: 1px solid #e8bf72;
+    border-radius: 9px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    font-size: 12.5px;
+    color: #6b3c09;
+  }
+  .placement-alert-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 5px;
+  }
+  .placement-alert-head strong {
+    font: 600 12px var(--mono);
+    color: #8a4207;
+    margin-right: 0;
+  }
+  .placement-alert-text {
+    margin: 0;
+    line-height: 1.42;
   }
   .rel-verb {
     font-size: 11px;

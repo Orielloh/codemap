@@ -7,6 +7,7 @@ import {
   classifySpecifier,
   graphOf,
   layout,
+  layoutWithFolders,
   lineNumberAt,
   matches,
   pageSize,
@@ -467,4 +468,60 @@ test("logic-layout places flowchart nodes without overlap and lays out all world
   const world = layoutWorldRegions(graph);
   assert.equal(world.regions.length, 2);
   assert.equal(world.fileBoxes.size, 3);
+});
+
+test("layoutWithFolders clusters sibling packages and separates subfolders into non-overlapping boundaries", () => {
+  const pkgFile = (path: string, config: string, deps: ModuleDependency[] = []): IndexedModule => ({
+    ...file(path, deps),
+    config,
+  });
+  const graph = graphOf(
+    index([
+      pkgFile("packages/core/src/a.ts", "packages/core/tsconfig.json"),
+      pkgFile("packages/engine/src/b.ts", "packages/engine/tsconfig.json", [
+        dependency("d1", "packages/core/src/a.ts"),
+      ]),
+      pkgFile("apps/web/src/ui.ts", "apps/web/tsconfig.json", [
+        dependency("d2", "packages/engine/src/b.ts"),
+      ]),
+      pkgFile("apps/web/test/ui.test.ts", "apps/web/tsconfig.json", [
+        dependency("d3", "apps/web/src/ui.ts"),
+      ]),
+      pkgFile("apps/cli/src/main.ts", "apps/cli/tsconfig.json", [
+        dependency("d4", "packages/engine/src/b.ts"),
+      ]),
+    ]),
+  );
+
+  // World level: packages/ and apps/ form distinct non-overlapping parent folder boundaries.
+  const worldProj = project(graph, undefined, 0, "provides");
+  const worldLaid = layoutWithFolders(worldProj, graph, false);
+  assert.deepEqual(worldLaid.frames.map((f) => f.path).sort(), ["apps", "packages"]);
+  const [f1, f2] = worldLaid.frames;
+  assert.ok(f1 && f2);
+  const worldOverlaps =
+    f1.x < f2.x + f2.width &&
+    f1.x + f1.width > f2.x &&
+    f1.y < f2.y + f2.height &&
+    f1.y + f1.height > f2.y;
+  assert.equal(worldOverlaps, false, "Parent folder boundaries must not overlap");
+
+  // Package level inside apps/web: apps/web/src/ (left) flows into apps/web/test/ (right).
+  const webGroup = graph.groups.get("apps/web");
+  assert.ok(webGroup);
+  const pkgProj = project(graph, webGroup, 0, "provides");
+  const pkgLaid = layoutWithFolders(pkgProj, graph, false);
+  const srcFrame = pkgLaid.frames.find((f) => f.path === "apps/web/src");
+  const testFrame = pkgLaid.frames.find((f) => f.path === "apps/web/test");
+  assert.ok(srcFrame && testFrame);
+  assert.ok(
+    srcFrame.x + srcFrame.width < testFrame.x,
+    "Provider folder should sit left of consumer folder",
+  );
+
+  // All-files world regions separate apps/web/src from apps/web/test and group under parent frames.
+  const allWorld = layoutWorldRegions(graph);
+  assert.ok(allWorld.regions.some((r) => r.folderPath === "apps/web/src"));
+  assert.ok(allWorld.regions.some((r) => r.folderPath === "apps/web/test"));
+  assert.deepEqual(allWorld.parentFrames.map((p) => p.path).sort(), ["apps", "packages"]);
 });

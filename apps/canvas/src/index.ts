@@ -36,6 +36,7 @@ type Depth =
 let graph: Graph | undefined;
 let depth: Depth = { level: "world" };
 let worldExpanded = false;
+let showFolders = true;
 let flow: FlowDirection = "provides";
 let page = 0,
   list = false,
@@ -398,10 +399,13 @@ function render(refit: boolean): void {
     back = get("back"),
     rows = get("rows"),
     expandBtn = get("world-expand"),
+    folderBtn = get("folder-toggle"),
     flowBtn = get("flow-dir");
   back.hidden = true;
   expandBtn.hidden = list || depth.level !== "world";
   expandBtn.setAttribute("aria-pressed", String(worldExpanded));
+  folderBtn.hidden = list || worldExpanded || depth.level === "file" || depth.level === "function";
+  folderBtn.setAttribute("aria-pressed", String(showFolders));
   flowBtn.hidden = depth.level === "file" || depth.level === "function";
   flowBtn.setAttribute("aria-pressed", String(flow === "depends"));
   get("flow-dir-label").textContent = flow === "provides" ? "Provides →" : "Depends →";
@@ -550,7 +554,12 @@ function render(refit: boolean): void {
   } else {
     count = Math.ceil((group?.files.length ?? model.groups.size) / pageSize);
     if (page >= count) page = 0;
-    canvas.show(project(model, group, page, flow), refit, { intent: model.intent, flow });
+    canvas.show(project(model, group, page, flow), refit, {
+      graph: model,
+      intent: model.intent,
+      flow,
+      showFolders,
+    });
   }
   pages.hidden = count <= 1;
   const prev = button(
@@ -587,6 +596,10 @@ get("back").onclick = overview;
 get("world-expand").onclick = () => {
   worldExpanded = !worldExpanded;
   panel.close();
+  render(true);
+};
+get("folder-toggle").onclick = () => {
+  showFolders = !showFolders;
   render(true);
 };
 get("flow-dir").onclick = () => {

@@ -1,6 +1,6 @@
 import type { IndexedModule, LogicNode, SourceRange } from "@codemap/air";
 import type { FileFunctionSummary, FileLogicData } from "./data.js";
-import { button, category, el, svg } from "./dom.js";
+import { button, category, el, icon, svg } from "./dom.js";
 import { basename, type FlowDirection, type Graph } from "./graph.js";
 import { layoutLogicDiagram, layoutWorldRegions } from "./logic-layout.js";
 
@@ -55,6 +55,18 @@ export function renderWorldMap(
 
   world.replaceChildren(layer);
 
+  for (const pf of laid.parentFrames) {
+    const outer = el("section", "world-parent-frame");
+    outer.style.left = `${pf.x}px`;
+    outer.style.top = `${pf.y}px`;
+    outer.style.width = `${pf.width}px`;
+    outer.style.height = `${pf.height}px`;
+    const label = el("div", "world-parent-head");
+    label.append(icon("folder"), el("span", "", pf.label));
+    outer.append(label);
+    world.append(outer);
+  }
+
   let hoveredFile: string | undefined;
   function setHover(fileId?: string) {
     if (hoveredFile === fileId) return;
@@ -78,42 +90,52 @@ export function renderWorldMap(
   }
 
   for (const region of laid.regions) {
-    const tone = category(region.group.name);
+    const tone = category(region.groupName);
     const box = el("section", `world-region ${tone}`);
     box.style.left = `${region.x}px`;
     box.style.top = `${region.y}px`;
     box.style.width = `${region.width}px`;
     box.style.height = `${region.height}px`;
     box.dataset["enterKind"] = "group";
-    box.dataset["enterId"] = region.group.key;
-    box.dataset["enterLabel"] = region.group.name;
+    box.dataset["enterId"] = region.groupKey;
+    box.dataset["enterLabel"] = region.label;
 
-    const groupIntent = graph.intent.groups[region.group.key];
+    const groupIntent = graph.intent.groups[region.groupKey];
     const header = button(
-      region.group.name,
-      () => actions.enterGroup(region.group.key),
+      region.label,
+      () => actions.enterGroup(region.groupKey),
       "world-region-head",
-      tone,
+      "folder",
     );
-    if (groupIntent) {
-      header.title = groupIntent.summary;
-      header.append(el("span", `role-badge role-${groupIntent.kind}`, groupIntent.roleLabel));
+    if (groupIntent) header.title = groupIntent.summary;
+    if (region.boundary) {
+      header.append(
+        el(
+          "span",
+          `cohesion-pill grade-${region.boundary.cohesionGrade}`,
+          region.boundary.cohesionLabel,
+        ),
+      );
+      if (region.boundary.misplaced.length > 0) {
+        const badge = el("span", "misplaced-pill", `${region.boundary.misplaced.length} move?`);
+        badge.title = region.boundary.misplaced.map((m) => m.reason).join("\n");
+        header.append(badge);
+      }
     }
-    header.append(
-      el("small", "", `${region.group.files.length}`),
-      el("span", "dive-hint", "Enter ↘"),
-    );
+    header.append(el("small", "", `${region.files.length}`), el("span", "dive-hint", "Enter ↘"));
     box.append(header);
     world.append(box);
 
     for (const file of region.files) {
       const mod = graph.files.get(file.id);
       const modIntent = graph.intent.modules[file.id];
-      const roleClass =
-        modIntent &&
-        (modIntent.role === "main-export" ||
-          modIntent.role === "entry-point" ||
-          modIntent.role === "core-hub")
+      const placement = graph.folders.misplacedByModule[file.id];
+      const roleClass = placement
+        ? " misplaced"
+        : modIntent &&
+            (modIntent.role === "main-export" ||
+              modIntent.role === "entry-point" ||
+              modIntent.role === "core-hub")
           ? ` role-${modIntent.role}`
           : "";
       const tile = el("div", `world-file ${tone}${roleClass}`);
@@ -125,14 +147,18 @@ export function renderWorldMap(
       tile.dataset["enterKind"] = "file";
       tile.dataset["enterId"] = file.id;
       tile.dataset["enterLabel"] = basename(file.path);
-      tile.title = modIntent
-        ? `${file.path}\n${modIntent.roleLabel}: ${modIntent.intent}`
-        : `${file.path} · Double-click or zoom in to inspect logic`;
+      tile.title = placement
+        ? `${file.path}\n⚠ ${placement.reason}`
+        : modIntent
+          ? `${file.path}\n${modIntent.roleLabel}: ${modIntent.intent}`
+          : `${file.path} · Double-click or zoom in to inspect logic`;
 
       const main = el("button", "world-file-btn");
       main.type = "button";
       main.append(el("span", "ts", "TS"), el("span", "label", basename(file.path)));
-      if (modIntent?.role === "main-export") {
+      if (placement) {
+        main.append(el("span", "misplaced-pill", "MOVE?"));
+      } else if (modIntent?.role === "main-export") {
         main.append(el("span", "row-tag main-export", "MAIN"));
       } else if (modIntent?.role === "entry-point") {
         main.append(el("span", "row-tag entry-point", "ENTRY"));

@@ -1,4 +1,4 @@
-import type { IndexedModule, SourceRange } from "@codemap/air";
+import { directoryOf, type IndexedModule, type SourceRange } from "@codemap/air";
 import { renderCodeLines } from "./code-view.js";
 import { source } from "./data.js";
 import { button, el, get, icon } from "./dom.js";
@@ -225,6 +225,9 @@ export function inspector(
     }
     start(basename(file.path), file.path);
     const modIntent = graph.intent.modules[file.id];
+    const folderDir = directoryOf(file.path);
+    const folderInfo = graph.folders.folders[folderDir];
+    const placement = graph.folders.misplacedByModule[file.id];
     if (modIntent) {
       const intentCard = el("div", "intent-card");
       const top = el("div", "intent-card-top");
@@ -233,7 +236,26 @@ export function inspector(
         el("span", "intent-metrics", `Feeds ${modIntent.fanIn} · Uses ${modIntent.fanOut}`),
       );
       intentCard.append(top, el("p", "intent-text", modIntent.intent));
+      if (folderInfo) {
+        const folderLine = el("div", "intent-folder-row");
+        folderLine.append(
+          icon("folder"),
+          el("span", "intent-folder-path", `${folderInfo.path}/`),
+          el("span", `cohesion-pill grade-${folderInfo.cohesionGrade}`, folderInfo.cohesionLabel),
+        );
+        intentCard.append(folderLine);
+      }
       body.append(intentCard);
+    }
+    if (placement) {
+      const alert = el("div", "placement-alert");
+      const head = el("div", "placement-alert-head");
+      head.append(
+        el("span", "misplaced-pill", "Folder review"),
+        el("strong", "", `→ ${placement.suggestedFolder}/`),
+      );
+      alert.append(head, el("p", "placement-alert-text", placement.reason));
+      body.append(alert);
     }
     const fileActions = el("div", "inspector-actions");
     fileActions.append(button("View code", () => code(graph, file), "link", "code"));

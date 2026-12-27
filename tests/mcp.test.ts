@@ -177,8 +177,15 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
       ],
     );
 
-    const overview = structuredOf<{ counts: { modules: number } }>(4);
+    const overview = structuredOf<{
+      counts: { modules: number };
+      folders: { path: string; cohesion: number | null }[];
+      misplacedModules: unknown[];
+    }>(4);
     assert.equal(overview.counts.modules, 2);
+    assert.equal(overview.folders[0]?.path, ".");
+    assert.equal(overview.folders[0]?.cohesion, 100);
+    assert.deepEqual(overview.misplacedModules, []);
 
     const search = structuredOf<{ matches: { id: string }[] }>(5);
     assert.equal(search.matches[0]?.id, "module:fixture/pricing.ts#price");

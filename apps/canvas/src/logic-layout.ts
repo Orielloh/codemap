@@ -1,5 +1,5 @@
-import type { LogicDiagram, LogicEdge, LogicNode } from "@codemap/air";
-import type { Box, Graph, Group } from "./graph.js";
+import type { FolderBoundary, LogicDiagram, LogicEdge, LogicNode } from "@codemap/air";
+import type { Box, Graph } from "./graph.js";
 
 export interface PlacedLogicNode {
   readonly node: LogicNode;
@@ -278,7 +278,12 @@ export function layoutLogicDiagram(diagram: LogicDiagram): LogicLayout {
 }
 
 export interface WorldRegion {
-  readonly group: Group;
+  readonly folderPath: string;
+  readonly label: string;
+  readonly parentFolder: string | null;
+  readonly groupKey: string;
+  readonly groupName: string;
+  readonly boundary: FolderBoundary | undefined;
   readonly x: number;
   readonly y: number;
   readonly width: number;
@@ -293,12 +298,23 @@ export interface WorldRegion {
   }[];
 }
 
+export interface WorldParentFrame {
+  readonly path: string;
+  readonly label: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /**
  * Lays out the entire codebase on one continuous spatial world map:
- * every package is a labeled District container holding all of its files.
+ * every physical directory is a labeled Folder Boundary holding all of its files,
+ * grouped visually inside top-level parent folders (e.g. packages/, apps/).
  */
 export function layoutWorldRegions(graph: Graph): {
   readonly regions: readonly WorldRegion[];
+  readonly parentFrames: readonly WorldParentFrame[];
   readonly fileBoxes: ReadonlyMap<string, Box & { width: number }>;
   readonly bounds: {
     readonly x: number;
@@ -307,73 +323,125 @@ export function layoutWorldRegions(graph: Graph): {
     readonly h: number;
   };
 } {
-  const groups = [...graph.groups.values()];
-  const fileW = 196;
+  const folderPaths = graph.folders.folderOrder;
+  const fileW = 204;
   const fileH = 44;
   const gapX = 12;
   const gapY = 10;
   const padX = 18;
-  const headerH = 48;
+  const headerH = 54;
   const padBottom = 18;
-  const regionGap = 48;
+  const regionGap = 52;
 
-  // Arrange districts in a clean balanced grid.
-  const gridCols = Math.max(1, Math.min(3, Math.ceil(Math.sqrt(groups.length))));
-  const measured = groups.map((group) => {
-    const innerCols = Math.max(1, Math.min(3, Math.ceil(Math.sqrt(group.files.length))));
-    const innerRows = Math.max(1, Math.ceil(group.files.length / innerCols));
-    const width = padX * 2 + innerCols * fileW + (innerCols - 1) * gapX;
-    const height = headerH + innerRows * fileH + (innerRows - 1) * gapY + padBottom;
-    return { group, innerCols, width, height };
+  // Group folders by top-level parent directory so packages/* and apps/* stay together.
+  const topBucket = (folderPath: string) => {
+    const slash = folderPath.indexOf("/");
+    return slash > 0 ? folderPath.slice(0, slash) : null;
+  };
+  const orderedFolders = [...folderPaths].sort((a, b) => {
+    const pa = topBucket(a) ?? "~";
+    const pb = topBucket(b) ?? "~";
+    return pa.localeCompare(pb) || a.localeCompare(b);
   });
 
-  const colWidths = Array.from({ length: gridCols }, () => 0);
-  const rowHeights: number[] = [];
-  measured.forEach((m, i) => {
-    const c = i % gridCols;
-    const r = Math.floor(i / gridCols);
-    colWidths[c] = Math.max(colWidths[c] ?? 0, m.width);
-    rowHeights[r] = Math.max(rowHeights[r] ?? 0, m.height);
-  });
-
-  const colLeft: number[] = [];
-  let xCursor = 0;
-  for (const w of colWidths) {
-    colLeft.push(xCursor);
-    xCursor += w + regionGap;
-  }
-  const rowTop: number[] = [];
-  let yCursor = 0;
-  for (const h of rowHeights) {
-    rowTop.push(yCursor);
-    yCursor += h + regionGap;
+  // Pack folders in rows grouped by parent bucket so parent frames never overlap!
+  const bucketMap = new Map<string, string[]>();
+  for (const fp of orderedFolders) {
+    const bucket = topBucket(fp) ?? `root:${fp}`;
+    const list = bucketMap.get(bucket) ?? [];
+    list.push(fp);
+    bucketMap.set(bucket, list);
   }
 
   const regions: WorldRegion[] = [];
+  const parentFrames: WorldParentFrame[] = [];
   const fileBoxes = new Map<string, Box & { width: number }>();
-  let maxX = 0,
-    maxY = 0;
+  let yCursor = 0;
+  let maxX = 0;
+  let maxY = 0;
 
-  measured.forEach((m, i) => {
-    const c = i % gridCols;
-    const r = Math.floor(i / gridCols);
-    const rx = colLeft[c] ?? 0;
-    const ry = rowTop[r] ?? 0;
-    const files = m.group.files.map((file, idx) => {
-      const fc = idx % m.innerCols;
-      const fr = Math.floor(idx / m.innerCols);
-      const fx = rx + padX + fc * (fileW + gapX);
-      const fy = ry + headerH + fr * (fileH + gapY);
-      fileBoxes.set(file.id, { x: fx, y: fy, height: fileH, width: fileW });
-      return { id: file.id, path: file.path, x: fx, y: fy, width: fileW, height: fileH };
-    });
-    regions.push({ group: m.group, x: rx, y: ry, width: m.width, height: m.height, files });
-    maxX = Math.max(maxX, rx + m.width);
-    maxY = Math.max(maxY, ry + m.height);
-  });
+  for (const [bucketKey, foldersInBucket] of bucketMap) {
+    const isParentFrame = !bucketKey.startsWith("root:") && foldersInBucket.length >= 2;
+    const framePadX = isParentFrame ? 24 : 0;
+    const framePadTop = isParentFrame ? 44 : 0;
+    const framePadBottom = isParentFrame ? 22 : 0;
+
+    let xCursor = framePadX;
+    let rowMaxH = 0;
+    const rowTopY = yCursor + framePadTop;
+    let bucketRight = 0;
+
+    for (const fp of foldersInBucket) {
+      const boundary = graph.folders.folders[fp];
+      const memberIds = boundary?.modules ?? [];
+      const memberFiles = memberIds
+        .map((id) => graph.files.get(id))
+        .filter((f): f is NonNullable<typeof f> => f !== undefined)
+        .sort(
+          (a, b) =>
+            (graph.intent.modules[b.id]?.importance ?? 0) -
+              (graph.intent.modules[a.id]?.importance ?? 0) || a.path.localeCompare(b.path),
+        );
+      const firstFile = memberFiles[0];
+      const ownerGroup = firstFile ? graph.owners.get(firstFile.id) : undefined;
+      const innerCols = Math.max(1, Math.min(3, Math.ceil(Math.sqrt(memberFiles.length))));
+      const innerRows = Math.max(1, Math.ceil(memberFiles.length / innerCols));
+      const width = padX * 2 + innerCols * fileW + (innerCols - 1) * gapX;
+      const height = headerH + innerRows * fileH + (innerRows - 1) * gapY + padBottom;
+
+      const rx = xCursor;
+      const ry = rowTopY;
+      const files = memberFiles.map((file, idx) => {
+        const fc = idx % innerCols;
+        const fr = Math.floor(idx / innerCols);
+        const fx = rx + padX + fc * (fileW + gapX);
+        const fy = ry + headerH + fr * (fileH + gapY);
+        fileBoxes.set(file.id, { x: fx, y: fy, height: fileH, width: fileW });
+        return { id: file.id, path: file.path, x: fx, y: fy, width: fileW, height: fileH };
+      });
+      regions.push({
+        folderPath: fp,
+        label: fp === "." ? graph.index.repository : `${fp}/`,
+        parentFolder: topBucket(fp),
+        groupKey: ownerGroup?.key ?? fp,
+        groupName: ownerGroup?.name ?? boundary?.name ?? fp,
+        boundary,
+        x: rx,
+        y: ry,
+        width,
+        height,
+        files,
+      });
+
+      rowMaxH = Math.max(rowMaxH, height);
+      bucketRight = Math.max(bucketRight, rx + width);
+      xCursor += width + regionGap;
+    }
+
+    if (isParentFrame) {
+      const frameW = bucketRight + framePadX;
+      const frameH = framePadTop + rowMaxH + framePadBottom;
+      parentFrames.push({
+        path: bucketKey,
+        label: `${bucketKey}/`,
+        x: 0,
+        y: yCursor,
+        width: frameW,
+        height: frameH,
+      });
+      maxX = Math.max(maxX, frameW);
+      maxY = Math.max(maxY, yCursor + frameH);
+      yCursor += frameH + regionGap;
+    } else {
+      maxX = Math.max(maxX, bucketRight);
+      maxY = Math.max(maxY, rowTopY + rowMaxH);
+      yCursor = rowTopY + rowMaxH + regionGap;
+    }
+  }
 
   return {
     regions,
+    parentFrames,
     fileBoxes,
     bounds: { x: 0, y: 0, w: Math.max(400, maxX), h: Math.max(300, maxY) },
   };

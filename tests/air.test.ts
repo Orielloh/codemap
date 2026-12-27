@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
   analyzeArchitectureIntent,
+  analyzeFolderBoundaries,
   buildFeatureMap,
   buildLogicDiagram,
   createSnapshot,
@@ -272,4 +273,125 @@ test("analyzeArchitectureIntent identifies main export, core hub, entry points a
   assert.equal(fmap.stages.length, 2);
   assert.equal(fmap.edges[0]?.crossGroup, true);
   assert.match(fmap.stages[0]?.narrative ?? "", /Starts at start\(\)/);
+});
+
+test("analyzeFolderBoundaries measures cohesion and flags misplaced modules without flagging tests or barrels", () => {
+  const index: ProjectIndex = {
+    repository: "shop",
+    revision: "rev-folders",
+    analyzer: "test",
+    schemaVersion: 2,
+    scope: "typescript-project",
+    evidence: "static",
+    config: "tsconfig.json",
+    modules: [
+      {
+        id: "module:shop/src/utils/invoice-tax.ts",
+        path: "src/utils/invoice-tax.ts",
+        config: "tsconfig.json",
+        length: 60,
+        symbols: [
+          { id: "module:shop/src/utils/invoice-tax.ts#tax", name: "tax", declarations: [] },
+        ],
+        exports: [{ name: "tax", target: "module:shop/src/utils/invoice-tax.ts#tax" }],
+        references: [],
+        dependencies: [],
+      },
+      {
+        id: "module:shop/src/utils/strings.ts",
+        path: "src/utils/strings.ts",
+        config: "tsconfig.json",
+        length: 60,
+        symbols: [{ id: "module:shop/src/utils/strings.ts#trim", name: "trim", declarations: [] }],
+        exports: [{ name: "trim", target: "module:shop/src/utils/strings.ts#trim" }],
+        references: [],
+        dependencies: [],
+      },
+      {
+        id: "module:shop/src/billing/charge.ts",
+        path: "src/billing/charge.ts",
+        config: "tsconfig.json",
+        length: 80,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [
+          {
+            id: "d1",
+            kind: "import",
+            typeOnly: false,
+            specifier: "../utils/invoice-tax.js",
+            target: "module:shop/src/utils/invoice-tax.ts",
+            range: { start: 0, end: 20 },
+            bindings: [],
+          },
+          {
+            id: "d2",
+            kind: "import",
+            typeOnly: false,
+            specifier: "./receipt.js",
+            target: "module:shop/src/billing/receipt.ts",
+            range: { start: 21, end: 40 },
+            bindings: [],
+          },
+        ],
+      },
+      {
+        id: "module:shop/src/billing/receipt.ts",
+        path: "src/billing/receipt.ts",
+        config: "tsconfig.json",
+        length: 80,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [
+          {
+            id: "d3",
+            kind: "import",
+            typeOnly: false,
+            specifier: "../utils/invoice-tax.js",
+            target: "module:shop/src/utils/invoice-tax.ts",
+            range: { start: 0, end: 20 },
+            bindings: [],
+          },
+        ],
+      },
+      {
+        id: "module:shop/tests/billing.test.ts",
+        path: "tests/billing.test.ts",
+        config: "tsconfig.json",
+        length: 80,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [
+          {
+            id: "d4",
+            kind: "import",
+            typeOnly: false,
+            specifier: "../src/billing/charge.js",
+            target: "module:shop/src/billing/charge.ts",
+            range: { start: 0, end: 20 },
+            bindings: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  const report = analyzeFolderBoundaries(index);
+  assert.ok(report.folders["src/utils"]);
+  assert.ok(report.folders["src/billing"]);
+  assert.equal(report.folders["src/utils"]?.internalLinks, 0);
+  assert.equal(report.folders["src/billing"]?.internalLinks, 1);
+  assert.equal(report.misplaced.length, 1);
+  const candidate = report.misplaced[0];
+  assert.equal(candidate?.path, "src/utils/invoice-tax.ts");
+  assert.equal(candidate?.suggestedFolder, "src/billing");
+  assert.equal(candidate?.sameFolderConnections, 0);
+  assert.equal(candidate?.targetFolderConnections, 2);
+  assert.equal(candidate?.direction, "supplies");
+  assert.match(candidate?.reason ?? "", /Consider moving to src\/billing/);
+  // Tests are never flagged as misplaced.
+  assert.equal(report.misplacedByModule["module:shop/tests/billing.test.ts"], undefined);
 });

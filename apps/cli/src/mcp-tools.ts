@@ -273,6 +273,7 @@ function handleOverview(analysis: Analysis, args: Record<string, unknown>) {
   const limit = readInteger(args, "limit", 50, 1, 200);
   const { index } = analysis;
   const arch = analysis.intent();
+  const folderReport = analysis.folders();
   const byId = new Map(index.modules.map((m) => [m.id, m]));
   const groups = new Map<
     string,
@@ -350,6 +351,22 @@ function handleOverview(analysis: Analysis, args: Record<string, unknown>) {
         summary: info?.summary ?? "",
       };
     }),
+    folders: folderReport.folderOrder.slice(0, limit).map((path) => {
+      const f = folderReport.folders[path];
+      return {
+        path,
+        parent: f?.parent ?? null,
+        modules: f?.modules.length ?? 0,
+        internalLinks: f?.internalLinks ?? 0,
+        incomingLinks: f?.incomingLinks ?? 0,
+        outgoingLinks: f?.outgoingLinks ?? 0,
+        cohesion: f?.cohesion ?? null,
+        cohesionGrade: f?.cohesionGrade ?? "isolated",
+        clusters: f?.clusters ?? 0,
+        misplacedCount: f?.misplaced.length ?? 0,
+      };
+    }),
+    misplacedModules: folderReport.misplaced.slice(0, 30),
     interGroupDependencies: allEdges.slice(0, 200),
     externalPackages: externals.slice(0, 50),
     truncated:
@@ -460,8 +477,9 @@ function handleInspectModule(
 
   const profile = diagnostics().profiles.find((p) => p.module === mod.id) ?? null;
   const arch = analysis.intent();
+  const folderReport = analysis.folders();
   const intent = arch.modules[mod.id] ?? null;
-
+  const placement = folderReport.misplacedByModule[mod.id] ?? null;
   return {
     repository: index.repository,
     revision: index.revision,
@@ -469,6 +487,7 @@ function handleInspectModule(
     evidence: index.evidence,
     module: { id: mod.id, path: mod.path, config: mod.config, length: mod.length },
     intent,
+    placement,
     profile,
     symbols: mod.symbols.map((s) => ({
       id: s.id,
