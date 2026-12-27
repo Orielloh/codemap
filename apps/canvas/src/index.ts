@@ -1,5 +1,6 @@
-import { functions, load } from "./data.js";
-import { diagram } from "./diagram.js";
+import { type FileLogicData, fileLogic, functions, load } from "./data.js";
+import { renderFileInternals, renderFunctionLogic, renderWorldMap } from "./deep-views.js";
+import { type DiveTarget, diagram } from "./diagram.js";
 import { button, el, fileButton, get, icon } from "./dom.js";
 import { basename, type Graph, graphOf, type Lens, matches, pageSize, project } from "./graph.js";
 import { healthPanel } from "./health.js";
@@ -10,19 +11,128 @@ import { tracePanel } from "./trace-panel.js";
 
 for (const node of document.querySelectorAll<HTMLElement>("[data-icon]"))
   node.append(icon(node.dataset["icon"] ?? ""));
-const panel = inspector(beginTrace, (id) => entries?.has(id) ?? false);
-const proposals = sandbox();
+
+type Depth =
+  | { readonly level: "world" }
+  | { readonly level: "group"; readonly groupKey: string }
+  | { readonly level: "file"; readonly groupKey: string; readonly fileId: string }
+  | {
+      readonly level: "function";
+      readonly groupKey: string;
+      readonly fileId: string;
+      readonly symbolId: string;
+    };
+
 let graph: Graph | undefined;
-let focusKey: string | undefined;
+let depth: Depth = { level: "world" };
+let worldExpanded = false;
 let page = 0,
   list = false,
   lens: Lens = "all";
+const logicCache = new Map<string, FileLogicData>();
+let logicRequest: AbortController | undefined;
+
+const panel = inspector(
+  beginTrace,
+  (id) => entries?.has(id) ?? false,
+  (fileId) => void openFileDepth(fileId),
+  (fileId, symbolId) => void openFunctionDepth(fileId, symbolId),
+);
+const proposals = sandbox();
+
+function currentGroupKey() {
+  return depth.level === "world" ? undefined : depth.groupKey;
+}
+
+async function fetchFileLogic(model: Graph, fileId: string) {
+  const key = `${model.index.revision}:${fileId}`;
+  const hit = logicCache.get(key);
+  if (hit) return hit;
+  logicRequest?.abort();
+  const controller = new AbortController();
+  logicRequest = controller;
+  const data = await fileLogic(model, fileId, controller.signal);
+  if (controller.signal.aborted) return undefined;
+  logicCache.set(key, data);
+  return data;
+}
+
+async function openFileDepth(fileId: string) {
+  if (!graph) return;
+  const owner = graph.owners.get(fileId);
+  if (!owner) return;
+  health.close();
+  investigation.close();
+  panel.close();
+  list = false;
+  depth = { level: "file", groupKey: owner.key, fileId };
+  render(true);
+}
+
+async function openFunctionDepth(fileId: string, symbolId: string) {
+  if (!graph) return;
+  const owner = graph.owners.get(fileId);
+  if (!owner) return;
+  health.close();
+  investigation.close();
+  panel.close();
+  list = false;
+  depth = { level: "function", groupKey: owner.key, fileId, symbolId };
+  render(true);
+}
+
+function zoomOutDepth() {
+  panel.close();
+  if (depth.level === "function") {
+    depth = { level: "file", groupKey: depth.groupKey, fileId: depth.fileId };
+    render(true);
+  } else if (depth.level === "file") {
+    depth = { level: "group", groupKey: depth.groupKey };
+    page = 0;
+    render(true);
+  } else if (depth.level === "group") {
+    depth = { level: "world" };
+    page = 0;
+    render(true);
+  }
+}
+
+function parentDepthLabel(): string | undefined {
+  if (!graph) return undefined;
+  if (depth.level === "function") {
+    const f = graph.files.get(depth.fileId);
+    return f ? basename(f.path) : "File";
+  }
+  if (depth.level === "file") return graph.groups.get(depth.groupKey)?.name ?? "Package";
+  if (depth.level === "group") return "Whole codebase";
+  return undefined;
+}
+
+function handleDive(target: DiveTarget) {
+  if (!graph) return;
+  if (target.kind === "group") {
+    panel.close();
+    list = false;
+    depth = { level: "group", groupKey: target.id };
+    page = 0;
+    render(true);
+  } else if (target.kind === "file") {
+    void openFileDepth(target.id);
+  } else if (target.kind === "function") {
+    const fileId = moduleOf(target.id);
+    if (graph.files.has(fileId)) void openFunctionDepth(fileId, target.id);
+  } else if (target.kind === "call") {
+    const fileId = moduleOf(target.id);
+    if (graph.files.has(fileId)) void openFunctionDepth(fileId, target.id);
+  }
+}
+
 const canvas = diagram({
   open(node) {
-    if (node.file) inspect(node.file.id);
+    if (node.file) void openFileDepth(node.file.id);
     else {
       panel.close();
-      focusKey = node.group.key;
+      depth = { level: "group", groupKey: node.group.key };
       page = 0;
       render(true);
     }
@@ -31,13 +141,22 @@ const canvas = diagram({
   bundle(bundle) {
     if (graph) panel.bundle(graph, bundle.links);
   },
+  diveIn: handleDive,
+  zoomOut: zoomOutDepth,
+  parentLabel: parentDepthLabel,
 });
 const investigation = tracePanel((selection) => {
   if (selection) {
     const { model, active } = selection;
     const file = moduleOf(active.symbol);
     const owner = model.owners.get(file);
+    const focusKey = currentGroupKey();
     const group = focusKey && model.groups.get(focusKey);
+    if (depth.level === "file" || depth.level === "function" || worldExpanded) {
+      worldExpanded = false;
+      depth = { level: "world" };
+      render(true);
+    }
     if (owner) {
       const position =
         group === owner
@@ -45,7 +164,7 @@ const investigation = tracePanel((selection) => {
           : [...model.groups.values()].indexOf(owner);
       const next = Math.floor(position / pageSize);
       if ((group && group !== owner) || next !== page) {
-        if (group !== owner) focusKey = undefined;
+        if (group !== owner) depth = { level: "world" };
         page = next;
         render(true);
       }
@@ -55,8 +174,14 @@ const investigation = tracePanel((selection) => {
 });
 const health = healthPanel(panel, beginTrace, (review) => {
   if (graph && review) {
+    if (depth.level === "file" || depth.level === "function" || worldExpanded) {
+      worldExpanded = false;
+      depth = { level: "world" };
+      render(true);
+    }
     const first = review.finding.modules[0];
     const owner = first && graph.owners.get(first);
+    const focusKey = currentGroupKey();
     if (owner) {
       const detail =
         focusKey === owner.key &&
@@ -66,7 +191,7 @@ const health = healthPanel(panel, beginTrace, (review) => {
         : [...graph.groups.values()].indexOf(owner);
       const next = Math.floor(position / pageSize);
       if ((focusKey && !detail) || page !== next) {
-        if (!detail) focusKey = undefined;
+        if (!detail) depth = { level: "world" };
         page = next;
         render(true);
       }
@@ -82,8 +207,10 @@ get("health").onclick = () => {
   }
   investigation.close();
   panel.close();
-  if (list) {
+  if (list || depth.level === "file" || depth.level === "function" || worldExpanded) {
     list = false;
+    worldExpanded = false;
+    depth = { level: "world" };
     page = 0;
     render(true);
   }
@@ -93,8 +220,10 @@ function beginTrace(entry: string) {
   if (!graph) return;
   health.close();
   panel.close();
-  if (list) {
+  if (list || depth.level === "file" || depth.level === "function" || worldExpanded) {
     list = false;
+    worldExpanded = false;
+    depth = { level: "world" };
     page = 0;
     render(true);
   }
@@ -164,21 +293,68 @@ function tree(model: Graph) {
     if (dir.open) append();
   }
 }
+function renderDepthBar(model: Graph) {
+  const bar = get("depth-bar");
+  const showBar = depth.level !== "world" || worldExpanded;
+  bar.hidden = !showBar || list;
+  if (bar.hidden) return;
+  const items: HTMLElement[] = [];
+  const addCrumb = (label: string, onClick: () => void, current: boolean) => {
+    if (items.length) items.push(el("span", "crumb-sep", "›"));
+    const b = button(label, onClick, current ? "crumb current" : "crumb");
+    if (current) b.setAttribute("aria-current", "page");
+    items.push(b);
+  };
+  addCrumb("World", overview, depth.level === "world");
+  if (depth.level !== "world") {
+    const groupName = model.groups.get(depth.groupKey)?.name ?? depth.groupKey;
+    const key = depth.groupKey;
+    addCrumb(
+      groupName,
+      () => {
+        panel.close();
+        depth = { level: "group", groupKey: key };
+        page = 0;
+        render(true);
+      },
+      depth.level === "group",
+    );
+  }
+  if (depth.level === "file" || depth.level === "function") {
+    const file = model.files.get(depth.fileId);
+    const fileId = depth.fileId;
+    addCrumb(
+      file ? basename(file.path) : fileId,
+      () => void openFileDepth(fileId),
+      depth.level === "file",
+    );
+  }
+  if (depth.level === "function") {
+    const sym = model.symbols.get(depth.symbolId)?.symbol.name ?? depth.symbolId;
+    addCrumb(`${sym}()`, () => {}, true);
+  }
+  bar.replaceChildren(...items);
+}
+
 function render(refit: boolean): void {
   if (!graph) return;
   const model = graph;
+  const focusKey = currentGroupKey();
   const group = focusKey ? model.groups.get(focusKey) : undefined;
-  if (!group) focusKey = undefined;
+  if (depth.level !== "world" && !group) depth = { level: "world" };
   const pages = get("pages"),
     back = get("back"),
-    rows = get("rows");
-  back.hidden = !group;
-  back.replaceChildren(icon("back"), `Map / ${group?.name ?? ""}`);
+    rows = get("rows"),
+    expandBtn = get("world-expand");
+  back.hidden = true;
+  expandBtn.hidden = list || depth.level !== "world";
+  expandBtn.setAttribute("aria-pressed", String(worldExpanded));
+  renderDepthBar(model);
   rows.hidden = !list;
   get("workspace").classList.toggle("listing", list);
   get("map").setAttribute("aria-pressed", String(!list));
   get("list").setAttribute("aria-pressed", String(list));
-  let count: number;
+  let count = 1;
   if (list) {
     const links = model.links.filter(
       (l) => (!group || model.owners.get(l.from.id) === group) && matches(l, lens),
@@ -197,6 +373,101 @@ function render(refit: boolean): void {
       rows.append(b);
     }
     if (!links.length) rows.append(el("p", "", "No links match this filter."));
+  } else if (depth.level === "world" && worldExpanded) {
+    canvas.showCustom(
+      (worldEl) =>
+        renderWorldMap(worldEl, model, {
+          enterGroup(key) {
+            panel.close();
+            depth = { level: "group", groupKey: key };
+            page = 0;
+            render(true);
+          },
+          enterFile(fileId) {
+            void openFileDepth(fileId);
+          },
+          inspectFile(fileId) {
+            inspect(fileId);
+          },
+        }),
+      refit,
+    );
+  } else if (depth.level === "file" || depth.level === "function") {
+    const targetDepth = depth;
+    const file = model.files.get(targetDepth.fileId);
+    if (!file) {
+      depth = { level: "world" };
+      render(true);
+      return;
+    }
+    const showLoaded = (data: FileLogicData) => {
+      if (graph !== model) return;
+      if (
+        depth.level !== targetDepth.level ||
+        depth.fileId !== targetDepth.fileId ||
+        (depth.level === "function" &&
+          targetDepth.level === "function" &&
+          depth.symbolId !== targetDepth.symbolId)
+      )
+        return;
+      if (targetDepth.level === "file") {
+        canvas.showCustom(
+          (worldEl) =>
+            renderFileInternals(worldEl, file, data, {
+              enterFunction(symbolId) {
+                void openFunctionDepth(file.id, symbolId);
+              },
+              jumpToSymbol(modId, symbolId) {
+                void openFunctionDepth(modId, symbolId);
+              },
+              viewCode(mod, range) {
+                void panel.code(model, mod, range);
+              },
+            }),
+          refit,
+        );
+      } else {
+        const fn = data.functions.find((f) => f.id === targetDepth.symbolId);
+        if (!fn) {
+          depth = { level: "file", groupKey: targetDepth.groupKey, fileId: targetDepth.fileId };
+          render(true);
+          return;
+        }
+        canvas.showCustom(
+          (worldEl) =>
+            renderFunctionLogic(worldEl, fn, {
+              selectNode(logicNode) {
+                void panel.code(model, file, logicNode.range);
+              },
+              diveCall(targetSymbolId) {
+                const calleeFile = moduleOf(targetSymbolId);
+                if (model.files.has(calleeFile)) {
+                  void openFunctionDepth(calleeFile, targetSymbolId);
+                }
+              },
+            }),
+          refit,
+          true,
+        );
+      }
+    };
+    const cached = logicCache.get(`${model.index.revision}:${file.id}`);
+    if (cached) {
+      showLoaded(cached);
+    } else {
+      message.hidden = false;
+      message.textContent = `Loading ${basename(file.path)} logic…`;
+      void fetchFileLogic(model, file.id)
+        .then((data) => {
+          message.hidden = true;
+          if (data) showLoaded(data);
+        })
+        .catch((error) => {
+          message.hidden = false;
+          message.textContent =
+            error instanceof Error ? error.message : "Could not load file logic.";
+        });
+    }
   } else {
     count = Math.ceil((group?.files.length ?? model.groups.size) / pageSize);
     if (page >= count) page = 0;
@@ -228,12 +499,17 @@ function render(refit: boolean): void {
   pages.replaceChildren(prev, `${page + 1} / ${count}`, next);
 }
 function overview() {
-  focusKey = undefined;
+  depth = { level: "world" };
   page = 0;
   panel.close();
   render(true);
 }
 get("back").onclick = overview;
+get("world-expand").onclick = () => {
+  worldExpanded = !worldExpanded;
+  panel.close();
+  render(true);
+};
 get("map").onclick = () => {
   list = false;
   page = 0;
@@ -403,7 +679,7 @@ document.onkeydown = (e) => {
     if (!get("inspector").hidden) panel.close();
     else if (investigation.active()) investigation.close();
     else if (health.active()) health.close();
-    else if (focusKey) overview();
+    else if (depth.level !== "world") zoomOutDepth();
   } else if (e.key.toLowerCase() === "f") canvas.fit();
   else if (e.key === "+" || e.key === "=") get("in").click();
   else if (e.key === "-") get("out").click();
@@ -432,6 +708,8 @@ async function update(force = false) {
       const priorTrace = investigation.active() ? investigation.current() : undefined;
       const priorInspected = !wasHealth && !priorTrace ? panel.current() : undefined;
       lookup?.abort();
+      logicRequest?.abort();
+      logicCache.clear();
       entries = undefined;
       investigation.close();
       health.close();

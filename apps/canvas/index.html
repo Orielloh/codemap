@@ -74,6 +74,7 @@
         <button type="button" id="map" aria-pressed="true"><i data-icon="map"></i>Map</button>
         <button type="button" id="list" aria-pressed="false"><i data-icon="list"></i>List</button>
       </div>
+      <button type="button" id="world-expand" class="surface" aria-pressed="false" title="Show every file across the whole codebase on one map"><i data-icon="layers"></i><span>All files</span></button>
       <label class="surface filter"><i data-icon="filter"></i>
         <select id="lens" aria-label="Filter links">
           <option value="all">All links</option><option value="imports">Imports</option>
@@ -82,6 +83,8 @@
       </label>
       <div id="pages" class="surface" hidden></div>
     </div>
+    <nav id="depth-bar" class="surface" aria-label="Zoom depth" hidden></nav>
+    <div id="zoom-cue" class="surface" role="status" hidden></div>
     <button type="button" class="surface" id="back" hidden></button>
     <div id="message" class="surface" role="status">Scanning project…</div>
     <div id="rows" hidden></div>

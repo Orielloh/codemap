@@ -1,4 +1,5 @@
 import {
+  buildLogicDiagram,
   diagnose,
   type ProjectIndex,
   type TraceQuery,
@@ -106,5 +107,77 @@ export function semanticQueries(
       signal,
     );
   }
-  return { functions: [...bodies.keys()], trace, diagnostics };
+  function fileLogic(moduleId: string, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const mod = index.modules.find((m) => m.id === moduleId);
+    if (!mod) throw new AnalysisInputError("Module not found in index.");
+    const symbolInfo = new Map<string, { name: string; moduleId: string; modulePath: string }>();
+    for (const file of index.modules) {
+      for (const sym of file.symbols) {
+        symbolInfo.set(sym.id, { name: sym.name, moduleId: file.id, modulePath: file.path });
+      }
+    }
+    const localIds = new Set(mod.symbols.map((s) => s.id));
+    const internalEdges = new Map<string, { from: string; to: string; count: number }>();
+    const functions = [];
+
+    for (const sym of mod.symbols) {
+      const fn = bodies.get(sym.id);
+      if (!fn) continue;
+      const steps = operations(sym.id, fn, checker, target, signal);
+      const diagram = buildLogicDiagram(steps, sym.name);
+      const calls: { target: string; name: string; moduleId: string; modulePath: string }[] = [];
+      const seenCalls = new Set<string>();
+      for (const step of steps) {
+        if (step.kind !== "call") continue;
+        if (localIds.has(step.target) && step.target !== sym.id) {
+          const key = `${sym.id}\0${step.target}`;
+          const edge = internalEdges.get(key) ?? { from: sym.id, to: step.target, count: 0 };
+          edge.count++;
+          internalEdges.set(key, edge);
+        }
+        if (!seenCalls.has(step.target)) {
+          seenCalls.add(step.target);
+          const info = symbolInfo.get(step.target);
+          if (info) calls.push({ target: step.target, ...info });
+        }
+      }
+      const externalCalls = [
+        ...new Set(
+          steps
+            .filter((s) => s.kind === "unresolved")
+            .map((s) => s.label.split("(")[0]?.trim() ?? s.label)
+            .filter(Boolean),
+        ),
+      ].slice(0, 8);
+      functions.push({
+        id: sym.id,
+        name: sym.name,
+        range: sym.declarations[0]?.range ?? { start: 0, end: 0 },
+        params: diagram.params,
+        summary: {
+          steps: diagram.nodes.length,
+          branches: diagram.nodes.filter((n) => n.kind === "decision").length,
+          calls: calls.length,
+          externalCalls: externalCalls.length,
+          returns: diagram.nodes.filter((n) => n.kind === "return").length,
+          throws: diagram.nodes.filter((n) => n.kind === "throw").length,
+        },
+        calls,
+        externalCalls,
+        diagram,
+      });
+    }
+
+    return {
+      repository,
+      revision,
+      analyzer,
+      moduleId: mod.id,
+      path: mod.path,
+      functions,
+      internalEdges: [...internalEdges.values()],
+    };
+  }
+  return { functions: [...bodies.keys()], trace, diagnostics, fileLogic };
 }

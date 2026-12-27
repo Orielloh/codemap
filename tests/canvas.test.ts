@@ -72,6 +72,12 @@ test("canvas publishes complete revisions and serves only their indexed source",
   assert.deepEqual(await (await get(path + "forward")).json(), trace);
   assert.equal((await get(path + "invalid")).status, 400);
   assert.equal((await get(path + "forward&criterion=missing")).status, 422);
+  const fileLogicPath = `file-logic?revision=${revision}&id=${encodeURIComponent(module.id)}`;
+  const fileLogicRes = await get(fileLogicPath);
+  assert.equal(fileLogicRes.status, 200);
+  const fileLogicJson = (await fileLogicRes.json()) as { functions: { name: string }[] };
+  assert.equal(fileLogicJson.functions[0]?.name, "greeting");
+  assert.equal((await get(`file-logic?revision=${revision}&id=hidden.ts`)).status, 404);
   const source = `source?revision=${revision}&id=${encodeURIComponent(module.id)}`;
   assert.equal((await get(`source?revision=${revision}&id=hidden.ts`)).status, 404);
   assert.equal((await get("index?revision=" + revision)).status, 204);
@@ -81,6 +87,7 @@ test("canvas publishes complete revisions and serves only their indexed source",
   writeFileSync(join(root, "entry.ts"), "export const recovered = 1;");
   assert.equal((await get("index?revision=" + revision)).status, 200);
   assert.equal((await get(source)).status, 409);
+  assert.equal((await get(fileLogicPath)).status, 409);
   assert.equal((await get(diagnostics)).status, 409);
   assert.equal((await get(path + "forward")).status, 409);
 });

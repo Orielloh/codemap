@@ -190,6 +190,21 @@ export function operations(
         return [id, ...visit(node.right, path)];
       }
     }
+    if (ts.isSwitchStatement(node)) {
+      const { branch } = condition(node.expression, guards, null);
+      for (const clause of node.caseBlock.clauses) {
+        const label = ts.isCaseClause(clause)
+          ? `case ${clause.expression.getText(source).slice(0, 24)}`
+          : "default";
+        const path = branch(label);
+        for (const statement of clause.statements) {
+          if (steps.length > traceLimit) break;
+          visit(statement, path);
+          if (ts.isThrowStatement(statement) || ts.isReturnStatement(statement)) break;
+        }
+      }
+      return [];
+    }
     if (ts.isTryStatement(node)) {
       visit(node.tryBlock, guards);
       if (node.catchClause) {

@@ -1,3 +1,4 @@
+import type { DeepBounds } from "./deep-views.js";
 import { button, category, el, fileButton, get, icon, svg } from "./dom.js";
 import {
   type Box,
@@ -18,17 +19,26 @@ import { routes } from "./routes.js";
 
 import { type CallEdge, moduleOf, type TraceSelection, traceMap } from "./trace-map.js";
 
+export type DiveTarget = {
+  readonly kind: "group" | "file" | "function" | "call";
+  readonly id: string;
+};
+
 interface Actions {
   open: (node: Node) => void;
   inspect: (file: string, symbol?: string) => void;
   bundle: (bundle: Bundle) => void;
+  diveIn?: (target: DiveTarget) => void;
+  zoomOut?: () => void;
+  parentLabel?: () => string | undefined;
 }
 
 export function diagram(actions: Actions) {
   get("viewport").tabIndex = 0;
   const viewport = get("viewport"),
     world = get("world"),
-    mini = get("mini");
+    mini = get("mini"),
+    cue = get("zoom-cue");
   const portrait = matchMedia("(max-width: 660px)");
   const pins = new Map<string, Point>();
   const orient = ({ x, y }: Point) => (portrait.matches ? { x: y, y: x } : { x, y });
@@ -37,12 +47,30 @@ export function diagram(actions: Actions) {
   let selection: TraceSelection | undefined;
   let review: Review | undefined;
   let boxes = new Map<string, Box>();
+  let customBounds: DeepBounds | undefined;
   let graph: Projection = { nodes: [], bundles: [] };
   let lens: Lens = "all";
   let offset = { x: 0, y: 0 },
     scale = 1;
   let drag: { origin: Point; initial: Point; key?: string; moved: boolean } | undefined;
-  const bounds = () => {
+  let cueTimer: number | undefined;
+  let transitionUntil = 0;
+
+  function showCue(text?: string) {
+    window.clearTimeout(cueTimer);
+    if (!text) {
+      cue.hidden = true;
+      return;
+    }
+    cue.textContent = text;
+    cue.hidden = false;
+    cueTimer = window.setTimeout(() => {
+      cue.hidden = true;
+    }, 1100);
+  }
+
+  const bounds = (): DeepBounds => {
+    if (customBounds) return customBounds;
     const list = [...boxes.values()];
     const labels = paths.map((p) => p.label);
     const x = Math.min(...list.map((b) => b.x), ...labels.map((p) => p.x - 12));
@@ -55,25 +83,38 @@ export function diagram(actions: Actions) {
     world.style.transform = `translate(${offset.x}px,${offset.y}px) scale(${scale})`;
     viewport.style.backgroundPosition = `${offset.x}px ${offset.y}px`;
     viewport.style.backgroundSize = `${22 * scale}px ${22 * scale}px`;
-    viewport.classList.toggle("compact", scale < 0.62);
-    viewport.classList.toggle("vertical", portrait.matches);
+    viewport.classList.toggle("compact", !customBounds && scale < 0.62);
+    viewport.classList.toggle("vertical", !customBounds && portrait.matches);
     get("percent").textContent = `${Math.round(scale * 100)}%`;
     mini.replaceChildren();
-    if (!boxes.size) return;
+    if (!boxes.size && !customBounds) return;
     const { x, y, w, h } = bounds();
     mini.setAttribute("viewBox", `${x - 95} ${y - 85} ${w + 190} ${h + 170}`);
-    for (const node of graph.nodes) {
-      const box = boxes.get(node.key);
-      if (box)
-        mini.append(
-          svg("rect", {
-            ...orient(box),
-            width: portrait.matches ? box.height : width,
-            height: portrait.matches ? portraitWidth : box.height,
-            rx: 10,
-            class: category(node.group.name),
-          }),
-        );
+    if (customBounds) {
+      for (const item of world.querySelectorAll<HTMLElement>(
+        ".world-region, .fn-card, .logic-node",
+      )) {
+        const ix = Number.parseFloat(item.style.left) || 0;
+        const iy = Number.parseFloat(item.style.top) || 0;
+        const iw = Number.parseFloat(item.style.width) || 220;
+        const ih =
+          Number.parseFloat(item.style.height) || Number.parseFloat(item.style.minHeight) || 64;
+        mini.append(svg("rect", { x: ix, y: iy, width: iw, height: ih, rx: 10, class: "layers" }));
+      }
+    } else {
+      for (const node of graph.nodes) {
+        const box = boxes.get(node.key);
+        if (box)
+          mini.append(
+            svg("rect", {
+              ...orient(box),
+              width: portrait.matches ? box.height : width,
+              height: portrait.matches ? portraitWidth : box.height,
+              rx: 10,
+              class: category(node.group.name),
+            }),
+          );
+      }
     }
     mini.append(
       svg("rect", {
@@ -86,23 +127,27 @@ export function diagram(actions: Actions) {
     );
   }
   function fit() {
-    if (!boxes.size || !viewport.clientWidth) return;
+    if ((!boxes.size && !customBounds) || !viewport.clientWidth) return;
     const { x, y, w, h } = bounds();
     const vw = viewport.clientWidth,
       vh = viewport.clientHeight;
-    const detail = !!graph.nodes[0]?.file;
+    const detail = !!graph.nodes[0]?.file || !!customBounds;
     scale = Math.max(
-      0.2,
-      Math.min(1.15, (vw - (portrait.matches ? 24 : 90)) / w, (vh - (detail ? 205 : 155)) / h),
+      0.14,
+      Math.min(
+        1.1,
+        (vw - (portrait.matches ? 24 : 96)) / Math.max(1, w),
+        (vh - (detail ? 210 : 155)) / Math.max(1, h),
+      ),
     );
     offset = {
       x: vw / 2 - (x + w / 2) * scale,
-      y: vh / 2 + (detail ? 24 : 0) - (y + h / 2) * scale,
+      y: vh / 2 + (detail ? 26 : 0) - (y + h / 2) * scale,
     };
     transform();
   }
   function zoom(next: number, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
-    next = Math.min(2, Math.max(0.2, next));
+    next = Math.min(2.6, Math.max(0.12, next));
     offset = { x: x - ((x - offset.x) * next) / scale, y: y - ((y - offset.y) * next) / scale };
     scale = next;
     transform();
@@ -252,9 +297,17 @@ export function diagram(actions: Actions) {
     const { group, file } = node;
     const section = el("div", `node ${category(group.name)}`);
     section.dataset["key"] = node.key;
+    section.dataset["enterKind"] = file ? "file" : "group";
+    section.dataset["enterId"] = file ? file.id : group.key;
+    section.dataset["enterLabel"] = file ? basename(file.path) : group.name;
     section.onpointerenter = () => updateHover(node.key);
     section.onpointerleave = () => {
       if (hovered === node.key) updateHover(undefined);
+    };
+    section.ondblclick = (e) => {
+      e.stopPropagation();
+      if (file) actions.diveIn?.({ kind: "file", id: file.id });
+      else actions.open(node);
     };
     position(section, box);
     section.style.height = `${portrait.matches ? portraitWidth : box.height}px`;
@@ -323,6 +376,8 @@ export function diagram(actions: Actions) {
     transform();
   }
   function show(next: Projection, refit: boolean) {
+    customBounds = undefined;
+    showCue();
     graph = next;
     boxes = layout(graph, portrait.matches);
     world.replaceChildren();
@@ -336,13 +391,87 @@ export function diagram(actions: Actions) {
     if (refit && boxes.size) fit();
     else transform();
   }
+  function showCustom(
+    renderCustom: (world: HTMLElement) => DeepBounds,
+    refit = true,
+    focusTop = false,
+  ) {
+    showCue();
+    boxes = new Map();
+    paths = [];
+    graph = { nodes: [], bundles: [] };
+    customBounds = renderCustom(world);
+    if (refit && focusTop && viewport.clientWidth) {
+      const { x, y, w, h } = customBounds;
+      const vw = viewport.clientWidth,
+        vh = viewport.clientHeight;
+      const fitScale = Math.min(1, (vw - 96) / Math.max(1, w), (vh - 210) / Math.max(1, h));
+      if (fitScale < 0.72) {
+        scale = Math.min(0.92, (vw - 96) / Math.max(1, w));
+        offset = { x: vw / 2 - (x + w / 2) * scale, y: 122 - y * scale };
+        transform();
+        return;
+      }
+      fit();
+    } else if (refit) {
+      fit();
+    } else {
+      transform();
+    }
+  }
   viewport.onwheel = (e) => {
     e.preventDefault();
     const r = viewport.getBoundingClientRect();
-    zoom(scale * Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+    const nextScale = scale * Math.exp(-e.deltaY * 0.0015);
+    zoom(nextScale, e.clientX - r.left, e.clientY - r.top);
+    if (selection || review) return;
+    const now = Date.now();
+    if (e.deltaY < 0) {
+      const hit =
+        e.target instanceof Element ? e.target.closest<HTMLElement>("[data-enter-kind]") : null;
+      const kind = hit?.dataset["enterKind"];
+      const id = hit?.dataset["enterId"];
+      const label = hit?.dataset["enterLabel"];
+      if (
+        hit &&
+        id &&
+        (kind === "group" || kind === "file" || kind === "function" || kind === "call")
+      ) {
+        if (scale >= 1.85 && now > transitionUntil) {
+          transitionUntil = now + 650;
+          showCue();
+          actions.diveIn?.({ kind, id });
+          return;
+        }
+        if (scale >= 1.45) {
+          showCue(`Keep zooming in → ${label ?? id}`);
+          return;
+        }
+      }
+      showCue();
+    } else if (e.deltaY > 0) {
+      const parent = actions.parentLabel?.();
+      if (parent) {
+        if (scale <= 0.34 && now > transitionUntil) {
+          transitionUntil = now + 650;
+          showCue();
+          actions.zoomOut?.();
+          return;
+        }
+        if (scale <= 0.46) {
+          showCue(`Keep zooming out ↑ ${parent}`);
+          return;
+        }
+      }
+      showCue();
+    }
   };
   viewport.onpointerdown = (e) => {
-    if (e.button !== 0 || e.target !== viewport) return;
+    const panSurface =
+      e.target === viewport ||
+      e.target === world ||
+      (e.target instanceof Element && e.target.classList.contains("world-region"));
+    if (e.button !== 0 || !panSurface) return;
     viewport.setPointerCapture(e.pointerId);
     drag = { origin: { x: e.clientX, y: e.clientY }, initial: offset, moved: false };
   };
@@ -417,7 +546,7 @@ export function diagram(actions: Actions) {
       Math.abs(vh - lastSize.height) > 160
     ) {
       lastSize = { width: vw, height: vh };
-      if (boxes.size) fit();
+      if (boxes.size || customBounds) fit();
       return;
     }
     offset = {
@@ -429,18 +558,19 @@ export function diagram(actions: Actions) {
   }).observe(viewport);
   return {
     show,
+    showCustom,
     fit,
     review(next: Review | undefined) {
       review = next;
-      drawEdges();
+      if (!customBounds) drawEdges();
     },
     highlight(next: TraceSelection | undefined) {
       selection = next;
-      drawEdges();
+      if (!customBounds) drawEdges();
     },
     filter(next: Lens) {
       lens = next;
-      drawEdges();
+      if (!customBounds) drawEdges();
     },
   };
 }

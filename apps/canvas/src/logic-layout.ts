@@ -1,0 +1,380 @@
+import type { LogicDiagram, LogicEdge, LogicNode } from "@codemap/air";
+import type { Box, Graph, Group } from "./graph.js";
+
+export interface PlacedLogicNode {
+  readonly node: LogicNode;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface RoutedLogicEdge {
+  readonly edge: LogicEdge;
+  readonly d: string;
+  readonly arrowX: number;
+  readonly arrowY: number;
+  readonly arrowDir: "down" | "left" | "right";
+  readonly labelX: number;
+  readonly labelY: number;
+}
+
+export interface LogicLayout {
+  readonly nodes: readonly PlacedLogicNode[];
+  readonly edges: readonly RoutedLogicEdge[];
+  readonly bounds: {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+  };
+}
+
+function sizeOf(node: LogicNode) {
+  switch (node.kind) {
+    case "start":
+    case "return":
+    case "throw":
+      return { width: 244, height: 56 };
+    case "decision":
+      return { width: 248, height: 78 };
+    default:
+      return { width: 252, height: 64 };
+  }
+}
+
+export function layoutLogicDiagram(diagram: LogicDiagram): LogicLayout {
+  if (!diagram.nodes.length) {
+    return { nodes: [], edges: [], bounds: { x: 0, y: 0, w: 300, h: 200 } };
+  }
+
+  const byId = new Map(diagram.nodes.map((n) => [n.id, n]));
+  const outgoing = new Map<string, LogicEdge[]>();
+  const incomingCount = new Map<string, number>();
+  for (const node of diagram.nodes) {
+    outgoing.set(node.id, []);
+    incomingCount.set(node.id, 0);
+  }
+  for (const edge of diagram.edges) {
+    if (edge.kind === "loop") continue;
+    outgoing.get(edge.from)?.push(edge);
+    incomingCount.set(edge.to, (incomingCount.get(edge.to) ?? 0) + 1);
+  }
+
+  // Assign topological rows (longest path from start, ignoring loop back-edges).
+  const row = new Map<string, number>();
+  const startId = diagram.nodes[0]?.id ?? "";
+  row.set(startId, 0);
+  const inDegree = new Map(incomingCount);
+  const queue = diagram.nodes.filter((n) => (inDegree.get(n.id) ?? 0) === 0).map((n) => n.id);
+  if (!queue.includes(startId)) queue.unshift(startId);
+
+  for (let i = 0; i < queue.length; i++) {
+    const id = queue[i];
+    if (!id) continue;
+    const baseRow = row.get(id) ?? 0;
+    for (const edge of outgoing.get(id) ?? []) {
+      const nextRow = Math.max(row.get(edge.to) ?? 0, baseRow + 1);
+      row.set(edge.to, nextRow);
+      const remaining = (inDegree.get(edge.to) ?? 1) - 1;
+      inDegree.set(edge.to, remaining);
+      if (remaining <= 0) queue.push(edge.to);
+    }
+  }
+  // Ensure any unreachable/cyclic nodes still receive a deterministic row.
+  let maxRow = 0;
+  for (const r of row.values()) maxRow = Math.max(maxRow, r);
+  for (const node of diagram.nodes) {
+    if (!row.has(node.id)) {
+      maxRow++;
+      row.set(node.id, maxRow);
+    }
+  }
+
+  // Assign horizontal columns: main spine stays on col 0; guard-clause exits and side branches fan right/left.
+  const col = new Map<string, number>([[startId, 0]]);
+  const occupied = new Set<string>([`0:0`]);
+  function claim(r: number, preferred: number) {
+    const offsets = [0, 1, -1, 2, -2, 3, -3, 4, -4];
+    for (const delta of offsets) {
+      const c = preferred + delta;
+      const cell = `${r}:${c}`;
+      if (!occupied.has(cell)) {
+        occupied.add(cell);
+        return c;
+      }
+    }
+    let c = preferred + 5;
+    while (occupied.has(`${r}:${c}`)) c++;
+    occupied.add(`${r}:${c}`);
+    return c;
+  }
+
+  const ordered = [...diagram.nodes].sort((a, b) => (row.get(a.id) ?? 0) - (row.get(b.id) ?? 0));
+  for (const node of ordered) {
+    const r = row.get(node.id) ?? 0;
+    let c = col.get(node.id);
+    if (c === undefined) {
+      c = claim(r, 0);
+      col.set(node.id, c);
+    }
+    const edges = outgoing.get(node.id) ?? [];
+    if (edges.length === 1) {
+      const next = edges[0]?.to;
+      if (next && !col.has(next)) {
+        const nextRow = row.get(next) ?? r + 1;
+        const nextNode = byId.get(next);
+        const pref = nextNode && nextNode.guards.length === 0 ? 0 : c;
+        col.set(next, claim(nextRow, pref));
+      }
+    } else if (edges.length > 1) {
+      // Put the continuation ("No" / "Done" / non-terminal) down the spine, early exits / "Yes" / "Catch" to the side.
+      const sorted = [...edges].sort((a, b) => {
+        const score = (e: LogicEdge) => {
+          const target = byId.get(e.to);
+          if (e.label === "No" || e.label === "Done") return 0;
+          if (e.label === "Catch") return 3;
+          if (target?.kind === "return" || target?.kind === "throw") return 2;
+          return 1;
+        };
+        return score(a) - score(b);
+      });
+      sorted.forEach((edge, idx) => {
+        if (col.has(edge.to)) return;
+        const targetRow = row.get(edge.to) ?? r + 1;
+        const shift = idx === 0 ? 0 : idx % 2 === 1 ? Math.ceil(idx / 2) : -Math.ceil(idx / 2);
+        col.set(edge.to, claim(targetRow, c + shift));
+      });
+    }
+  }
+
+  // Convert (row, col) grid into exact pixel coordinates.
+  const colPitch = 308;
+  const rowGap = 54;
+  const rowHeights = new Map<number, number>();
+  for (const node of diagram.nodes) {
+    const r = row.get(node.id) ?? 0;
+    const h = sizeOf(node).height;
+    rowHeights.set(r, Math.max(rowHeights.get(r) ?? 0, h));
+  }
+  const rowTop = new Map<number, number>();
+  let yCursor = 0;
+  for (let r = 0; r <= maxRow; r++) {
+    rowTop.set(r, yCursor);
+    yCursor += (rowHeights.get(r) ?? 64) + rowGap;
+  }
+
+  const placedMap = new Map<string, PlacedLogicNode>();
+  const placed: PlacedLogicNode[] = [];
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+
+  for (const node of diagram.nodes) {
+    const r = row.get(node.id) ?? 0;
+    const c = col.get(node.id) ?? 0;
+    const { width, height } = sizeOf(node);
+    const centerX = c * colPitch;
+    const x = centerX - width / 2;
+    const y = (rowTop.get(r) ?? 0) + ((rowHeights.get(r) ?? height) - height) / 2;
+    const item: PlacedLogicNode = { node, x, y, width, height };
+    placed.push(item);
+    placedMap.set(node.id, item);
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x + width);
+    maxY = Math.max(maxY, y + height);
+  }
+
+  // Route clean SVG paths between placed logic nodes.
+  const routed: RoutedLogicEdge[] = [];
+  let loopTrack = 0;
+  for (const edge of diagram.edges) {
+    const from = placedMap.get(edge.from);
+    const to = placedMap.get(edge.to);
+    if (!from || !to) continue;
+
+    if (edge.kind === "loop") {
+      loopTrack++;
+      const gutterX = minX - 46 - (loopTrack - 1) * 28;
+      const sx = from.x;
+      const sy = from.y + from.height / 2;
+      const ex = to.x;
+      const ey = to.y + to.height / 2;
+      const d = `M${sx} ${sy} H${gutterX + 12} Q${gutterX} ${sy} ${gutterX} ${sy - 12} V${ey + 12} Q${gutterX} ${ey} ${gutterX + 12} ${ey} H${ex - 8}`;
+      routed.push({
+        edge,
+        d,
+        arrowX: ex,
+        arrowY: ey,
+        arrowDir: "right",
+        labelX: gutterX,
+        labelY: (sy + ey) / 2,
+      });
+      minX = Math.min(minX, gutterX - 28);
+      continue;
+    }
+
+    const fromCx = from.x + from.width / 2;
+    const toCx = to.x + to.width / 2;
+    const sy = from.y + from.height;
+    const ey = to.y;
+
+    if (Math.abs(fromCx - toCx) < 4) {
+      const d = `M${fromCx} ${sy} V${ey - 8}`;
+      routed.push({
+        edge,
+        d,
+        arrowX: toCx,
+        arrowY: ey,
+        arrowDir: "down",
+        labelX: fromCx,
+        labelY: (sy + ey) / 2,
+      });
+    } else if (from.node.kind === "decision" && ey > from.y) {
+      const goingRight = toCx > fromCx;
+      const sx = goingRight ? from.x + from.width : from.x;
+      const sideY = from.y + from.height / 2;
+      const r = 12;
+      const dir = goingRight ? 1 : -1;
+      const d = `M${sx} ${sideY} H${toCx - dir * r} Q${toCx} ${sideY} ${toCx} ${sideY + r} V${ey - 8}`;
+      routed.push({
+        edge,
+        d,
+        arrowX: toCx,
+        arrowY: ey,
+        arrowDir: "down",
+        labelX: (sx + toCx) / 2,
+        labelY: sideY - 12,
+      });
+    } else {
+      const midY = sy + Math.min(24, Math.max(14, (ey - sy) / 2));
+      const dir = toCx > fromCx ? 1 : -1;
+      const r = Math.min(10, Math.abs(toCx - fromCx) / 2);
+      const d = `M${fromCx} ${sy} V${midY - r} Q${fromCx} ${midY} ${fromCx + dir * r} ${midY} H${toCx - dir * r} Q${toCx} ${midY} ${toCx} ${midY + r} V${ey - 8}`;
+      routed.push({
+        edge,
+        d,
+        arrowX: toCx,
+        arrowY: ey,
+        arrowDir: "down",
+        labelX: (fromCx + toCx) / 2,
+        labelY: midY - 11,
+      });
+    }
+  }
+
+  return {
+    nodes: placed,
+    edges: routed,
+    bounds: {
+      x: Number.isFinite(minX) ? minX : 0,
+      y: Number.isFinite(minY) ? minY : 0,
+      w: Number.isFinite(maxX - minX) ? Math.max(260, maxX - minX) : 300,
+      h: Number.isFinite(maxY - minY) ? Math.max(180, maxY - minY) : 200,
+    },
+  };
+}
+
+export interface WorldRegion {
+  readonly group: Group;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly files: readonly {
+    readonly id: string;
+    readonly path: string;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }[];
+}
+
+/**
+ * Lays out the entire codebase on one continuous spatial world map:
+ * every package is a labeled District container holding all of its files.
+ */
+export function layoutWorldRegions(graph: Graph): {
+  readonly regions: readonly WorldRegion[];
+  readonly fileBoxes: ReadonlyMap<string, Box & { width: number }>;
+  readonly bounds: {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+  };
+} {
+  const groups = [...graph.groups.values()];
+  const fileW = 196;
+  const fileH = 44;
+  const gapX = 12;
+  const gapY = 10;
+  const padX = 18;
+  const headerH = 48;
+  const padBottom = 18;
+  const regionGap = 48;
+
+  // Arrange districts in a clean balanced grid.
+  const gridCols = Math.max(1, Math.min(3, Math.ceil(Math.sqrt(groups.length))));
+  const measured = groups.map((group) => {
+    const innerCols = Math.max(1, Math.min(3, Math.ceil(Math.sqrt(group.files.length))));
+    const innerRows = Math.max(1, Math.ceil(group.files.length / innerCols));
+    const width = padX * 2 + innerCols * fileW + (innerCols - 1) * gapX;
+    const height = headerH + innerRows * fileH + (innerRows - 1) * gapY + padBottom;
+    return { group, innerCols, width, height };
+  });
+
+  const colWidths = Array.from({ length: gridCols }, () => 0);
+  const rowHeights: number[] = [];
+  measured.forEach((m, i) => {
+    const c = i % gridCols;
+    const r = Math.floor(i / gridCols);
+    colWidths[c] = Math.max(colWidths[c] ?? 0, m.width);
+    rowHeights[r] = Math.max(rowHeights[r] ?? 0, m.height);
+  });
+
+  const colLeft: number[] = [];
+  let xCursor = 0;
+  for (const w of colWidths) {
+    colLeft.push(xCursor);
+    xCursor += w + regionGap;
+  }
+  const rowTop: number[] = [];
+  let yCursor = 0;
+  for (const h of rowHeights) {
+    rowTop.push(yCursor);
+    yCursor += h + regionGap;
+  }
+
+  const regions: WorldRegion[] = [];
+  const fileBoxes = new Map<string, Box & { width: number }>();
+  let maxX = 0,
+    maxY = 0;
+
+  measured.forEach((m, i) => {
+    const c = i % gridCols;
+    const r = Math.floor(i / gridCols);
+    const rx = colLeft[c] ?? 0;
+    const ry = rowTop[r] ?? 0;
+    const files = m.group.files.map((file, idx) => {
+      const fc = idx % m.innerCols;
+      const fr = Math.floor(idx / m.innerCols);
+      const fx = rx + padX + fc * (fileW + gapX);
+      const fy = ry + headerH + fr * (fileH + gapY);
+      fileBoxes.set(file.id, { x: fx, y: fy, height: fileH, width: fileW });
+      return { id: file.id, path: file.path, x: fx, y: fy, width: fileW, height: fileH };
+    });
+    regions.push({ group: m.group, x: rx, y: ry, width: m.width, height: m.height, files });
+    maxX = Math.max(maxX, rx + m.width);
+    maxY = Math.max(maxY, ry + m.height);
+  });
+
+  return {
+    regions,
+    fileBoxes,
+    bounds: { x: 0, y: 0, w: Math.max(400, maxX), h: Math.max(300, maxY) },
+  };
+}

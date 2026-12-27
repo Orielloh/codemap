@@ -4,7 +4,12 @@ import { source } from "./data.js";
 import { button, el, get, icon } from "./dom.js";
 import { basename, classifySpecifier, type Graph, type Link } from "./graph.js";
 
-export function inspector(begin: (id: string) => void, canTrace: (id: string) => boolean) {
+export function inspector(
+  begin: (id: string) => void,
+  canTrace: (id: string) => boolean,
+  openFileLogic?: (fileId: string) => void,
+  openFunctionLogic?: (fileId: string, symbolId: string) => void,
+) {
   const panel = get("inspector"),
     body = get("details");
   let request: AbortController | undefined;
@@ -174,9 +179,23 @@ export function inspector(begin: (id: string) => void, canTrace: (id: string) =>
         ),
       );
       if (canTrace(symbol.id)) {
-        actions.append(button("Trace calls", () => begin(symbol.id), "primary-inline", "trace"));
+        if (openFunctionLogic) {
+          actions.append(
+            button(
+              "Logic diagram",
+              () => openFunctionLogic(file.id, symbol.id),
+              "primary-inline",
+              "expand",
+            ),
+          );
+        } else {
+          actions.append(button("Trace calls", () => begin(symbol.id), "primary-inline", "trace"));
+        }
       }
       body.append(actions);
+      if (canTrace(symbol.id) && openFunctionLogic) {
+        body.append(button("Trace callers & callees", () => begin(symbol.id), "link", "trace"));
+      }
       const firstDecl = symbol.declarations[0];
       if (firstDecl) {
         body.append(
@@ -201,7 +220,14 @@ export function inspector(begin: (id: string) => void, canTrace: (id: string) =>
       return;
     }
     start(basename(file.path), file.path);
-    body.append(button("View code", () => code(graph, file), "link", "code"));
+    const fileActions = el("div", "inspector-actions");
+    fileActions.append(button("View code", () => code(graph, file), "link", "code"));
+    if (openFileLogic) {
+      fileActions.append(
+        button("Explore logic ↘", () => openFileLogic(file.id), "primary-inline", "expand"),
+      );
+    }
+    body.append(fileActions);
     section("Symbols", file.symbols, (s) =>
       button(s.name, () => inspect(graph, file, s.id), "link", "code"),
     );

@@ -106,7 +106,8 @@ const server = createServer((req, res) => {
       path === "/source" ||
       path === "/functions" ||
       path === "/trace" ||
-      path === "/diagnostics"
+      path === "/diagnostics" ||
+      path === "/file-logic"
     ) {
       if (!current || current.revision !== url.searchParams.get("revision"))
         return send(409, "Revision changed. Refresh the map.");
@@ -116,6 +117,11 @@ const server = createServer((req, res) => {
       }
       if (path === "/functions")
         return send(200, JSON.stringify(current.analysis.functions), "application/json");
+      if (path === "/file-logic") {
+        const id = url.searchParams.get("id") ?? "";
+        if (!current.sources.has(id)) return send(404, "Module unavailable.");
+        return send(200, JSON.stringify(current.analysis.fileLogic(id)), "application/json");
+      }
       if (path === "/trace") {
         const entry = url.searchParams.get("entry");
         const direction = url.searchParams.get("direction");

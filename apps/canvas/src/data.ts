@@ -1,4 +1,4 @@
-import type { FunctionTrace, ProjectIndex, Step, TraceQuery } from "@codemap/air";
+import type { FunctionTrace, LogicDiagram, ProjectIndex, Step, TraceQuery } from "@codemap/air";
 import type { Graph } from "./graph.js";
 
 export function record(value: unknown): value is Record<string, unknown> {
@@ -208,5 +208,88 @@ export async function trace(model: Graph, query: TraceQuery, signal: AbortSignal
   const response = await request("trace", params, signal);
   const value: unknown = await response.json();
   if (!validTrace(value, model, query)) throw new Error("Trace does not match the current index.");
+  return value;
+}
+
+export interface FileFunctionSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly range: { readonly start: number; readonly end: number };
+  readonly params: readonly string[];
+  readonly summary: {
+    readonly steps: number;
+    readonly branches: number;
+    readonly calls: number;
+    readonly externalCalls: number;
+    readonly returns: number;
+    readonly throws: number;
+  };
+  readonly calls: readonly {
+    readonly target: string;
+    readonly name: string;
+    readonly moduleId: string;
+    readonly modulePath: string;
+  }[];
+  readonly externalCalls: readonly string[];
+  readonly diagram: LogicDiagram;
+}
+
+export interface FileLogicData {
+  readonly repository: string;
+  readonly revision: string;
+  readonly analyzer: string;
+  readonly moduleId: string;
+  readonly path: string;
+  readonly functions: readonly FileFunctionSummary[];
+  readonly internalEdges: readonly {
+    readonly from: string;
+    readonly to: string;
+    readonly count: number;
+  }[];
+}
+
+function validFileLogic(value: unknown, model: Graph, moduleId: string): value is FileLogicData {
+  if (!record(value)) return false;
+  const { index } = model;
+  return (
+    value["repository"] === index.repository &&
+    value["revision"] === index.revision &&
+    value["analyzer"] === index.analyzer &&
+    value["moduleId"] === moduleId &&
+    typeof value["path"] === "string" &&
+    collection(
+      value["functions"],
+      (fn) =>
+        typeof fn["id"] === "string" &&
+        typeof fn["name"] === "string" &&
+        record(fn["summary"]) &&
+        record(fn["diagram"]) &&
+        Array.isArray(fn["diagram"]["nodes"]) &&
+        Array.isArray(fn["diagram"]["edges"]),
+    ) &&
+    collection(
+      value["internalEdges"],
+      (edge) =>
+        typeof edge["from"] === "string" &&
+        typeof edge["to"] === "string" &&
+        typeof edge["count"] === "number",
+    )
+  );
+}
+
+export async function fileLogic(
+  model: Graph,
+  moduleId: string,
+  signal: AbortSignal,
+): Promise<FileLogicData> {
+  const response = await request(
+    "file-logic",
+    { id: moduleId, revision: model.index.revision },
+    signal,
+  );
+  const value: unknown = await response.json();
+  if (!validFileLogic(value, model, moduleId)) {
+    throw new Error("File logic does not match the current revision.");
+  }
   return value;
 }

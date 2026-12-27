@@ -25,6 +25,13 @@ export {
   readExecution,
 } from "./execution.js";
 export {
+  buildLogicDiagram,
+  type LogicDiagram,
+  type LogicEdge,
+  type LogicNode,
+  type LogicNodeKind,
+} from "./logic.js";
+export {
   type AnalysisContext,
   type IndexedModule,
   type IndexedSymbol,

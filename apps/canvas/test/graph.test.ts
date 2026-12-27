@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { IndexedModule, ModuleDependency, ProjectIndex, Step } from "@codemap/air";
-import { diagnose, Proposal, proposalBase } from "@codemap/air";
+import { buildLogicDiagram, diagnose, Proposal, proposalBase } from "@codemap/air";
 import { validTrace } from "../dist/data.js";
 import {
   classifySpecifier,
@@ -13,6 +13,7 @@ import {
   project,
 } from "../dist/graph.js";
 import { healthModel, validReport } from "../dist/health-model.js";
+import { layoutLogicDiagram, layoutWorldRegions } from "../dist/logic-layout.js";
 import { describe, visibleComponents, wires } from "../dist/proposal-view.js";
 import { routes } from "../dist/routes.js";
 import { traceMap } from "../dist/trace-map.js";
@@ -392,4 +393,65 @@ test("code-view classifies specifiers cleanly and computes 1-based line numbers"
   assert.equal(lineNumberAt(sample, 0), 1);
   assert.equal(lineNumberAt(sample, 6), 2);
   assert.equal(lineNumberAt(sample, 13), 3);
+});
+
+test("logic-layout places flowchart nodes without overlap and lays out all world regions", () => {
+  const symbol = "a.ts#check";
+  const steps: Step[] = [
+    {
+      id: "e",
+      kind: "entry",
+      symbol,
+      range: { start: 0, end: 5 },
+      label: "check",
+      guards: [],
+      inputs: [],
+    },
+    {
+      id: "d",
+      kind: "decision",
+      predicate: "truthy",
+      symbol,
+      range: { start: 10, end: 14 },
+      label: "x > 0",
+      guards: [],
+      inputs: [],
+    },
+    {
+      id: "r1",
+      kind: "return",
+      symbol,
+      range: { start: 20, end: 28 },
+      label: "return 1;",
+      guards: [{ decision: "d", branch: "true" }],
+      inputs: [],
+    },
+    {
+      id: "r2",
+      kind: "return",
+      symbol,
+      range: { start: 30, end: 38 },
+      label: "return 0;",
+      guards: [{ decision: "d", branch: "false" }],
+      inputs: [],
+    },
+  ];
+  const laid = layoutLogicDiagram(buildLogicDiagram(steps, "check"));
+  assert.equal(laid.nodes.length, 4);
+  assert.equal(laid.edges.length, 3);
+  for (const edge of laid.edges) assert.doesNotMatch(edge.d, /NaN|Infinity/);
+  for (let i = 0; i < laid.nodes.length; i++) {
+    for (let j = i + 1; j < laid.nodes.length; j++) {
+      const a = laid.nodes[i];
+      const b = laid.nodes[j];
+      assert.ok(a && b);
+      const overlaps =
+        a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+      assert.equal(overlaps, false, `Nodes ${a.node.id} and ${b.node.id} overlap`);
+    }
+  }
+  const graph = graphOf(index([file("a/one.ts"), file("a/two.ts"), file("b/three.ts")]));
+  const world = layoutWorldRegions(graph);
+  assert.equal(world.regions.length, 2);
+  assert.equal(world.fileBoxes.size, 3);
 });
