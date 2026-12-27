@@ -2,7 +2,9 @@ import { el } from "./dom.js";
 import { lineNumberAt } from "./graph.js";
 
 const keywords = new Set([
+  "and",
   "as",
+  "assert",
   "async",
   "await",
   "break",
@@ -11,13 +13,18 @@ const keywords = new Set([
   "class",
   "const",
   "continue",
+  "def",
   "default",
+  "del",
   "delete",
   "do",
+  "elif",
   "else",
   "enum",
+  "except",
   "export",
   "extends",
+  "False",
   "false",
   "finally",
   "for",
@@ -29,21 +36,30 @@ const keywords = new Set([
   "in",
   "instanceof",
   "interface",
+  "is",
+  "lambda",
   "let",
   "new",
+  "None",
+  "not",
   "null",
   "of",
+  "or",
+  "pass",
   "private",
   "protected",
   "public",
+  "raise",
   "readonly",
   "return",
   "satisfies",
+  "self",
   "static",
   "super",
   "switch",
   "this",
   "throw",
+  "True",
   "true",
   "try",
   "type",
@@ -52,11 +68,12 @@ const keywords = new Set([
   "var",
   "void",
   "while",
+  "with",
   "yield",
 ]);
 
 const tokenPattern =
-  /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_$][\w$]*\b/g;
+  /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|#[^\r\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_$][\w$]*\b/g;
 
 export function highlightTokens(container: HTMLElement, snippet: string) {
   let last = 0;
@@ -67,7 +84,7 @@ export function highlightTokens(container: HTMLElement, snippet: string) {
     const raw = match[0];
     if (start > last) container.append(snippet.slice(last, start));
     let cls = "";
-    if (raw.startsWith("//") || raw.startsWith("/*")) cls = "tok-comment";
+    if (raw.startsWith("//") || raw.startsWith("/*") || raw.startsWith("#")) cls = "tok-comment";
     else if (raw.startsWith('"') || raw.startsWith("'") || raw.startsWith("`")) cls = "tok-string";
     else if (/^\d/.test(raw)) cls = "tok-number";
     else if (keywords.has(raw)) cls = "tok-keyword";

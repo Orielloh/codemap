@@ -1,6 +1,10 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { AnalysisInputError, TypeScriptProject } from "@codemap/typescript-analysis";
+import {
+  AnalysisInputError,
+  PolyglotProject,
+  TypeScriptProject,
+} from "@codemap/typescript-analysis";
 
 const entry =
   "import { publicRun as execute, missing } from '@sample/lib';\nexport const result = execute();";
@@ -230,4 +234,41 @@ test("allowJs indexes plain JavaScript and JSX modules and detects package.json 
   assert.ok(analysis.frameworks.some((f) => f.id === "react"));
   assert.ok(analysis.frameworks.some((f) => f.id === "express"));
   assert.ok(analysis.featureCatalog().features.some((f) => f.title === "Shop View"));
+});
+
+test("PolyglotProject merges TypeScript and Python workspaces into one unified index and logic API", () => {
+  const poly = new PolyglotProject("fullstack");
+  const files = new Map([
+    [
+      "tsconfig.json",
+      JSON.stringify({ compilerOptions: { jsx: "preserve" }, include: ["frontend/**/*"] }),
+    ],
+    ["package.json", JSON.stringify({ name: "fullstack", dependencies: { react: "^19.0.0" } })],
+    ["frontend/pages/Home.tsx", "export function Home() { return 1; }"],
+    ["requirements.txt", "fastapi==0.115.0\n"],
+    [
+      "backend/services/auth_service.py",
+      "def verify(token):\n    if not token:\n        raise ValueError('no')\n    return True\n",
+    ],
+    [
+      "backend/routers/auth.py",
+      "from ..services.auth_service import verify\ndef login(t):\n    return verify(t)\n",
+    ],
+  ]);
+
+  const analysis = poly.analyze(files);
+  assert.equal(analysis.index.scope, "polyglot-project");
+  assert.equal(analysis.index.modules.length, 3);
+  assert.ok(analysis.frameworks.some((f) => f.id === "react"));
+  assert.ok(analysis.frameworks.some((f) => f.id === "fastapi"));
+  assert.ok(analysis.frameworks.some((f) => f.id === "python"));
+
+  const pyMod = analysis.index.modules.find((m) => m.path === "backend/services/auth_service.py");
+  const tsMod = analysis.index.modules.find((m) => m.path === "frontend/pages/Home.tsx");
+  assert.ok(pyMod && tsMod);
+  assert.equal(analysis.fileLogic(pyMod.id).functions[0]?.name, "verify");
+  assert.equal(analysis.fileLogic(tsMod.id).functions[0]?.name, "Home");
+  const titles = analysis.featureCatalog().features.map((f) => f.title);
+  assert.ok(titles.includes("Auth API"));
+  assert.ok(titles.includes("Home View"));
 });

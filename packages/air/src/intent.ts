@@ -154,9 +154,13 @@ export function analyzeArchitectureIntent(
       const extIn = externalIncoming.get(file.id) ?? new Set<string>();
       const reExports = file.dependencies.filter((d) => d.kind === "re-export").length;
       const roleFromPolicy = declaredRole.get(file.id);
-      const isTestFile = isTestGroup || /\.(test|spec)\.tsx?$/i.test(base);
+      const isTestFile =
+        isTestGroup ||
+        /\.(test|spec)\.[jt]sx?$/i.test(base) ||
+        /^test_.*\.py$|_test\.py$/i.test(base);
       const isBenchFile = isBenchGroup || /benchmark/i.test(file.path);
-      const isIndexName = /^index\.tsx?$/i.test(base);
+      const isIndexName = /^(index\.[jt]sx?|__init__\.py)$/i.test(base);
+      const isPyEntryName = /^(main|app|server|manage|cli|wsgi|asgi)\.py$/i.test(base);
 
       let role: ModuleRole = "feature";
       if (isTestFile) {
@@ -170,7 +174,7 @@ export function analyzeArchitectureIntent(
         role = "main-export";
       } else if (
         roleFromPolicy === "external" ||
-        (isIndexName && inSet.size === 0 && outSet.size > 0) ||
+        ((isIndexName || isPyEntryName) && inSet.size === 0 && outSet.size > 0) ||
         (inSet.size === 0 && outSet.size >= 2 && gKey.startsWith("apps/"))
       ) {
         role = "entry-point";

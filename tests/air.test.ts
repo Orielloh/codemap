@@ -3,14 +3,17 @@ import { test } from "node:test";
 import {
   analyzeArchitectureIntent,
   analyzeFolderBoundaries,
+  analyzePythonProject,
   buildFeatureEvolution,
   buildFeatureMap,
   buildLogicDiagram,
+  buildPythonFileLogic,
   createSnapshot,
   type DependencyDeclaration,
   detectFrameworks,
   diffArchitectures,
   discoverPlatformFeatures,
+  extractPythonManifestDeps,
   type ProjectIndex,
   type Step,
 } from "@codemap/air";
@@ -749,4 +752,63 @@ test("detectFrameworks classifies Next.js, React, and backend routes into semant
   assert.ok(titles.includes("Billing Page"));
   assert.ok(titles.includes("Checkout API"));
   assert.ok(titles.includes("Auth Controller"));
+});
+
+test("analyzePythonProject and buildPythonFileLogic resolve Python imports, frameworks, and logic flowcharts", () => {
+  const pyFiles = new Map([
+    ["requirements.txt", "fastapi==0.115.0\npydantic>=2.0\n# comment line\n"],
+    [
+      "backend/models/invoice.py",
+      '"""\nfrom fake import ignored\n"""\nclass Invoice:\n    pass\n\ndef make_invoice(total):\n    return {"total": total}\n',
+    ],
+    [
+      "backend/services/billing_service.py",
+      "from ..models.invoice import make_invoice\n\ndef charge_order(amount):\n    if amount <= 0:\n        raise ValueError('bad')\n    return make_invoice(amount)\n",
+    ],
+    [
+      "backend/routers/billing.py",
+      "from fastapi import APIRouter\nfrom backend.services.billing_service import charge_order\n\ndef post_checkout(amount):\n    return charge_order(amount)\n",
+    ],
+  ]);
+
+  const index = analyzePythonProject("pyshop", pyFiles, "requirements.txt");
+  assert.equal(index.scope, "python-project");
+  assert.equal(index.modules.length, 3);
+
+  const svc = index.modules.find((m) => m.path === "backend/services/billing_service.py");
+  const router = index.modules.find((m) => m.path === "backend/routers/billing.py");
+  assert.ok(svc && router);
+  // Docstring fake import must be ignored.
+  const model = index.modules.find((m) => m.path === "backend/models/invoice.py");
+  assert.equal(model?.dependencies.length, 0);
+  // Relative & absolute imports resolve cleanly.
+  assert.equal(svc.dependencies[0]?.target, model?.id);
+  assert.equal(router.dependencies.find((d) => d.target === svc.id)?.target, svc.id);
+
+  // Framework detection + feature surfacing.
+  const deps = extractPythonManifestDeps(pyFiles);
+  const fw = detectFrameworks(index, deps);
+  assert.ok(fw.frameworks.some((f) => f.id === "fastapi"));
+  assert.ok(fw.frameworks.some((f) => f.id === "pydantic"));
+  const intent = analyzeArchitectureIntent(index, undefined, fw);
+  const features = discoverPlatformFeatures(index, intent, undefined, fw);
+  assert.ok(features.some((f) => f.title === "Billing API"));
+
+  // Level 4 Computer Logic Flowchart for charge_order().
+  const logic = buildPythonFileLogic(
+    index,
+    svc,
+    pyFiles.get("backend/services/billing_service.py") ?? "",
+  );
+  assert.equal(logic.functions.length, 1);
+  const chargeFn = logic.functions[0];
+  assert.ok(chargeFn);
+  assert.equal(chargeFn.name, "charge_order");
+  assert.equal(chargeFn.summary.branches, 1);
+  assert.equal(chargeFn.summary.throws, 1);
+  assert.equal(chargeFn.summary.returns, 1);
+  assert.equal(chargeFn.calls[0]?.name, "make_invoice");
+  assert.ok(chargeFn.diagram.nodes.some((n) => n.kind === "decision"));
+  assert.ok(chargeFn.diagram.nodes.some((n) => n.kind === "throw"));
+  assert.ok(chargeFn.diagram.nodes.some((n) => n.kind === "return"));
 });

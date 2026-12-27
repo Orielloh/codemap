@@ -168,4 +168,46 @@ test("canvas publishes complete revisions and serves only their indexed source",
   assert.ok(switched.frameworks.some((f) => f.id === "express"));
   const jsIndex = (await (await get("index")).json()) as { modules: { path: string }[] };
   assert.equal(jsIndex.modules.length, 2);
+
+  // Switch live to a pure Python FastAPI repository (no tsconfig.json at all!).
+  const pyRoot = mkdtempSync(join(tmpdir(), "codemap-pyrepo-"));
+  t.after(() => rmSync(pyRoot, { recursive: true, force: true }));
+  mkdirSync(join(pyRoot, "app", "routers"), { recursive: true });
+  writeFileSync(join(pyRoot, "requirements.txt"), "fastapi==0.115.0\n");
+  writeFileSync(
+    join(pyRoot, "app", "billing.py"),
+    "def compute_total(x):\n    if x < 0:\n        raise ValueError('neg')\n    return x * 2\n",
+  );
+  writeFileSync(
+    join(pyRoot, "app", "routers", "checkout.py"),
+    "from ..billing import compute_total\ndef handle(x):\n    return compute_total(x)\n",
+  );
+  const pySwitch = await fetch(url + "workspaces/open", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Sec-Fetch-Site": "same-origin",
+      "X-CodeMap": "canvas",
+    },
+    body: JSON.stringify({ target: pyRoot }),
+    signal: t.signal,
+  });
+  assert.equal(pySwitch.status, 200);
+  const pySwitched = (await pySwitch.json()) as { frameworks: { id: string }[] };
+  assert.ok(pySwitched.frameworks.some((f) => f.id === "fastapi"));
+  const pyIndex = (await (await get("index")).json()) as {
+    scope: string;
+    revision: string;
+    modules: { id: string; path: string }[];
+  };
+  assert.equal(pyIndex.scope, "python-project");
+  assert.equal(pyIndex.modules.length, 2);
+  const billingMod = pyIndex.modules.find((m) => m.path === "app/billing.py");
+  assert.ok(billingMod);
+  const pyLogic = (await (
+    await get(
+      `file-logic?revision=${encodeURIComponent(pyIndex.revision)}&id=${encodeURIComponent(billingMod.id)}`,
+    )
+  ).json()) as { functions: { name: string }[] };
+  assert.equal(pyLogic.functions[0]?.name, "compute_total");
 });

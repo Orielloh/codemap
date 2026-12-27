@@ -279,7 +279,7 @@ export function readWorkspaceProject(workspace: WorkspaceEntry): {
   readonly config: string;
 } {
   const includeJs = workspaceIncludesJs(workspace);
-  const paths = projectPaths(workspace.rootDir, includeJs).sort();
+  const paths = projectPaths(workspace.rootDir, includeJs, true).sort();
   const files = new Map(readProject(paths, workspace.rootDir));
   const explicitConfig = workspace.config;
   if (explicitConfig) {
@@ -289,7 +289,6 @@ export function readWorkspaceProject(workspace: WorkspaceEntry): {
     return { paths, files, config: "tsconfig.json" };
   }
   if (files.has("jsconfig.json")) {
-    // Parse jsconfig or supply allowJs virtual config if jsconfig lacks allowJs.
     try {
       const raw = files.get("jsconfig.json") ?? "{}";
       const parsed = JSON.parse(raw.replace(/^\uFEFF/, "")) as Record<string, unknown>;
@@ -315,9 +314,18 @@ export function readWorkspaceProject(workspace: WorkspaceEntry): {
       // Fall through to virtual tsconfig.json
     }
   }
-  const hasCode = paths.some((p) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(p));
-  if (hasCode) {
+  const hasJsTsCode = paths.some((p) => /\.(?:[cm]?[jt]s|[jt]sx)$/.test(p));
+  if (hasJsTsCode) {
     files.set("tsconfig.json", virtualTsConfig);
+    return { paths, files, config: "tsconfig.json" };
   }
-  return { paths, files, config: "tsconfig.json" };
+  return {
+    paths,
+    files,
+    config: files.has("pyproject.toml")
+      ? "pyproject.toml"
+      : files.has("requirements.txt")
+        ? "requirements.txt"
+        : "tsconfig.json",
+  };
 }

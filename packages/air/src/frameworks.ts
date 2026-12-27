@@ -12,9 +12,12 @@ export type FrameworkId =
   | "drizzle"
   | "typescript"
   | "javascript"
+  | "python"
   | "fastapi"
   | "django"
-  | "flask";
+  | "flask"
+  | "sqlalchemy"
+  | "pydantic";
 
 export interface DetectedFramework {
   readonly id: FrameworkId;
@@ -105,9 +108,21 @@ export function detectFrameworks(
   if (hasTs) add("typescript", "TypeScript", "language");
   if (hasJs) add("javascript", "JavaScript", "language");
   if (hasPy) {
-    if (deps.has("fastapi")) add("fastapi", "FastAPI", "backend");
-    if (deps.has("django")) add("django", "Django", "fullstack");
-    if (deps.has("flask")) add("flask", "Flask", "backend");
+    const pyImports = new Set<string>();
+    for (const mod of index.modules) {
+      if (!/\.py$/i.test(mod.path)) continue;
+      for (const dep of mod.dependencies) {
+        const rootPkg = dep.specifier.split(".")[0]?.toLowerCase();
+        if (rootPkg) pyImports.add(rootPkg);
+      }
+    }
+    add("python", "Python", "language");
+    if (deps.has("fastapi") || pyImports.has("fastapi")) add("fastapi", "FastAPI", "backend");
+    if (deps.has("django") || pyImports.has("django")) add("django", "Django", "fullstack");
+    if (deps.has("flask") || pyImports.has("flask")) add("flask", "Flask", "backend");
+    if (deps.has("sqlalchemy") || pyImports.has("sqlalchemy"))
+      add("sqlalchemy", "SQLAlchemy", "data");
+    if (deps.has("pydantic") || pyImports.has("pydantic")) add("pydantic", "Pydantic", "data");
   }
 
   const moduleHints: Record<string, FrameworkModuleHint> = {};
@@ -136,7 +151,77 @@ function classifyModule(
   const path = mod.path;
   const base = basename(path);
   if (/(^|\/)(test|tests|__tests__|spec|specs|benchmarks?)\//i.test(path)) return undefined;
-  if (/\.(test|spec)\.[jt]sx?$/i.test(base)) return undefined;
+  if (/\.(test|spec)\.[jt]sx?$/i.test(base) || /^test_.*\.py$|_test\.py$/i.test(base))
+    return undefined;
+
+  // Python framework conventions (FastAPI / Django / Flask)
+  if (/\.py$/i.test(base)) {
+    if (base === "__init__.py") return undefined;
+    if (
+      /(^|\/)(routers|routes|endpoints|api)\/.+\.py$/i.test(path) ||
+      /_routes?\.py$/i.test(base)
+    ) {
+      const title = `${humanize(base.replace(/_routes?$/i, ""))} API`;
+      return {
+        framework: "fastapi",
+        roleLabel: "API Route",
+        featureSurface: true,
+        featureTitle: title,
+        intentPrefix: `Python API route (${title})`,
+      };
+    }
+    if (/^views\.py$/i.test(base) || /(^|\/)views\/.+\.py$/i.test(path)) {
+      const folder = path.includes("/") ? (path.split("/").at(-2) ?? "App") : "App";
+      const title = `${humanize(folder)} Views`;
+      return {
+        framework: "django",
+        roleLabel: "View",
+        featureSurface: true,
+        featureTitle: title,
+        intentPrefix: `Python view handler (${title})`,
+      };
+    }
+    if (/^urls\.py$/i.test(base)) {
+      return {
+        framework: "django",
+        roleLabel: "URL Router",
+        featureSurface: true,
+        featureTitle: "URL Routing",
+        intentPrefix: "URL route table",
+      };
+    }
+    if (/^(main|app|server|wsgi|asgi|manage|cli)\.py$/i.test(base)) {
+      const folder = path.includes("/") ? (path.split("/").at(-2) ?? "Python") : "Python";
+      const title = `${humanize(folder)} App`;
+      return {
+        framework: "python",
+        roleLabel: "Entry Point",
+        featureSurface: true,
+        featureTitle: title,
+        intentPrefix: `Python application entry (${base})`,
+      };
+    }
+    if (/(^|\/)services\/.+\.py$/i.test(path) || /_service\.py$/i.test(base)) {
+      return {
+        framework: "python",
+        roleLabel: "Service",
+        featureSurface: false,
+        intentPrefix: "Python domain service",
+      };
+    }
+    if (
+      /^(models|schemas|database|db)\.py$/i.test(base) ||
+      /(^|\/)(models|schemas|db)\/.+\.py$/i.test(path)
+    ) {
+      return {
+        framework: "sqlalchemy",
+        roleLabel: "Data Model",
+        featureSurface: false,
+        intentPrefix: "Python data models & schemas",
+      };
+    }
+    return undefined;
+  }
 
   // Next.js App & Pages Router conventions
   if (isNext) {

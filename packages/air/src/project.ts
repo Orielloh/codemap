@@ -11,7 +11,7 @@ export interface AnalysisContext {
 
 export interface ProjectIndex extends AnalysisContext {
   readonly schemaVersion: 2;
-  readonly scope: "typescript-project";
+  readonly scope: "typescript-project" | "python-project" | "polyglot-project";
   readonly evidence: "static";
   readonly config: string;
   readonly modules: readonly IndexedModule[];

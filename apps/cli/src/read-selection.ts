@@ -5,6 +5,8 @@ import {
   AnalysisInputError,
   isJavaScriptSource,
   isProjectInput,
+  isPythonManifest,
+  isPythonSource,
   maxSourceBytes,
   projectLimits,
   validateSelection,
@@ -59,9 +61,20 @@ export function readSelection(
   return files;
 }
 
-const excluded = new Set(["node_modules", "dist", "build", "coverage", "out", "storybook-static"]);
+const excluded = new Set([
+  "node_modules",
+  "dist",
+  "build",
+  "coverage",
+  "out",
+  "storybook-static",
+  "__pycache__",
+  "venv",
+  "env",
+  "site-packages",
+]);
 
-export function projectPaths(root = ".", includeJs = false): string[] {
+export function projectPaths(root = ".", includeJs = false, includePython = false): string[] {
   const paths: string[] = [];
   let entries = 0;
   function walk(directory: string, depth: number) {
@@ -76,7 +89,11 @@ export function projectPaths(root = ".", includeJs = false): string[] {
         );
       if (item.isDirectory()) {
         walk(path, depth + 1);
-      } else if (isProjectInput(path) || (includeJs && isJavaScriptSource(path))) {
+      } else if (
+        isProjectInput(path) ||
+        (includeJs && isJavaScriptSource(path)) ||
+        (includePython && (isPythonSource(path) || isPythonManifest(path)))
+      ) {
         if (paths.length >= projectLimits.files)
           throw new AnalysisInputError("Project file limit exceeded.");
         paths.push(path);

@@ -37,7 +37,9 @@ function validIndex(value: unknown): value is ProjectIndex {
   return (
     record(value) &&
     value["schemaVersion"] === 2 &&
-    value["scope"] === "typescript-project" &&
+    (value["scope"] === "typescript-project" ||
+      value["scope"] === "python-project" ||
+      value["scope"] === "polyglot-project") &&
     value["evidence"] === "static" &&
     typeof value["repository"] === "string" &&
     typeof value["revision"] === "string" &&

@@ -25,7 +25,15 @@ export {
   planImplementation,
   verifyImplementation,
 } from "./implementation.js";
-export { isJavaScriptSource, isPortableSegment, isProjectInput, projectLimits } from "./input.js";
+export {
+  isJavaScriptSource,
+  isPortableSegment,
+  isProjectInput,
+  isPythonManifest,
+  isPythonSource,
+  projectLimits,
+} from "./input.js";
+export { PolyglotProject } from "./polyglot.js";
 export { TypeScriptProject } from "./project.js";
 export { AnalysisInputError, maxSourceBytes, validateSelection };
 

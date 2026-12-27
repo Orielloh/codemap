@@ -100,6 +100,13 @@ export {
   type Version,
 } from "./proposal.js";
 export {
+  analyzePythonProject,
+  buildPythonFileLogic,
+  extractPythonManifestDeps,
+  type PythonFileLogic,
+  type PythonFunctionSummary,
+} from "./python.js";
+export {
   compareExecutions,
   cpuCostUsd,
   failureImpact,

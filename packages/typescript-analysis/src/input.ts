@@ -32,6 +32,19 @@ export function isJavaScriptSource(path: string): boolean {
   return /\.(?:[cm]?js|jsx)$/.test(path) && !/\.min\.[cm]?js$/i.test(path);
 }
 
+export function isPythonSource(path: string): boolean {
+  return /\.py$/i.test(path);
+}
+
+export function isPythonManifest(path: string): boolean {
+  const base = posix.basename(path).toLowerCase();
+  return (
+    base === "pyproject.toml" ||
+    base === "requirements.txt" ||
+    /^requirements[-_.].+\.txt$/.test(base)
+  );
+}
+
 export function isProjectConfig(path: string): boolean {
   return /^(?:[tj]sconfig(?:\.[\w.-]+)?|[\w.-]+\.tsconfig)\.json$/.test(posix.basename(path));
 }

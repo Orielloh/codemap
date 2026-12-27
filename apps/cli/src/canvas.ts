@@ -5,7 +5,7 @@ import { join } from "node:path";
 import {
   AnalysisInputError,
   diffArchitectures,
-  TypeScriptProject,
+  PolyglotProject,
 } from "@codemap/typescript-analysis";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
 import { projectPaths } from "./read-selection.js";
@@ -27,7 +27,7 @@ let recentWorkspaces: WorkspaceEntry[] = [
     (w) => w.rootDir.toLowerCase() !== activeWorkspace.rootDir.toLowerCase(),
   ),
 ].slice(0, 10);
-let project = new TypeScriptProject(activeWorkspace.name, activeWorkspace.config);
+let project = new PolyglotProject(activeWorkspace.name, activeWorkspace.config);
 const assets = new URL("../../canvas/", import.meta.url);
 const air = new URL("../../../packages/air/dist/", import.meta.url);
 const imports = JSON.stringify({ imports: { "@codemap/air": "/air/index.js" } });
@@ -44,12 +44,16 @@ let current:
       features?: string;
       diffs: Map<string, string>;
       sources: Map<string, string>;
-      analysis: ReturnType<TypeScriptProject["analyze"]>;
+      analysis: ReturnType<PolyglotProject["analyze"]>;
     }
   | undefined;
 
 function refresh(force: boolean) {
-  const paths = projectPaths(activeWorkspace.rootDir, workspaceIncludesJs(activeWorkspace)).sort();
+  const paths = projectPaths(
+    activeWorkspace.rootDir,
+    workspaceIncludesJs(activeWorkspace),
+    true,
+  ).sort();
   const hash = createHash("sha256").update(activeWorkspace.rootDir);
   for (const path of paths) {
     const stat = lstatSync(join(activeWorkspace.rootDir, path));
@@ -60,7 +64,7 @@ function refresh(force: boolean) {
     return current;
   }
   const { files, config } = readWorkspaceProject(activeWorkspace);
-  project = new TypeScriptProject(activeWorkspace.name, config);
+  project = new PolyglotProject(activeWorkspace.name, config);
   const analysis = project.analyze(files);
   const { index } = analysis;
   const sources = new Map<string, string>();
@@ -248,7 +252,7 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
         const cached = current.diffs.get(baseRef);
         if (cached) return send(200, cached, "application/json");
         const snapshot = readGitProjectFiles(baseRef, activeWorkspace.rootDir);
-        const baseProject = new TypeScriptProject(
+        const baseProject = new PolyglotProject(
           activeWorkspace.name,
           current.analysis.index.config,
         );

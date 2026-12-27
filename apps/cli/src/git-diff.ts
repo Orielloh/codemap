@@ -1,5 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { AnalysisInputError, isProjectInput, projectLimits } from "@codemap/typescript-analysis";
+import {
+  AnalysisInputError,
+  isJavaScriptSource,
+  isProjectInput,
+  isPythonManifest,
+  isPythonSource,
+  projectLimits,
+} from "@codemap/typescript-analysis";
 
 export interface GitCommitOption {
   readonly ref: string;
@@ -50,12 +57,19 @@ function isIncludedGitPath(path: string): boolean {
       seg === "dist" ||
       seg === ".git" ||
       seg === ".playwright-cli" ||
-      seg === "coverage"
+      seg === "coverage" ||
+      seg === "__pycache__" ||
+      seg === "venv"
     ) {
       return false;
     }
   }
-  return isProjectInput(path);
+  return (
+    isProjectInput(path) ||
+    isJavaScriptSource(path) ||
+    isPythonSource(path) ||
+    isPythonManifest(path)
+  );
 }
 
 /**
