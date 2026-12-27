@@ -16,6 +16,10 @@ Two index contracts support revision-bound analysis. [Project index v2](project-
 
 [Architectural evaluation](evaluation.md) uses the forward trace as the measurement plan. AIR defines targets, validates results and computes gaps. The TypeScript adapter locates test callbacks, resolves assertion imports and adds probes to a separate emission. The CLI runs the approved suite twice. Its reporter uses Node async hooks to isolate observations by case. The canvas connects those observations to the current trace selection. [ADR 0008](decisions/0008-architectural-evaluation.md) explains the evidence boundaries.
 
+[Local runtime intelligence](runtime.md) extends the same approved runner with a bounded event stream (`evaluate --runtime`). AIR validates monotonic timings, async invocation parentage, error identities and state mutation order, computing merged intervals, failure impact and case divergence. The canvas projects observed calls and failures directly onto the map during playback. [ADR 0009](decisions/0009-runtime-intelligence.md) records the evidence limits.
+
+[Agent interoperability](mcp.md) exposes the same deterministic index, tracing, diagnostics and reverse-impact queries over a read-only local stdio MCP server (`apps/cli/src/mcp.ts`) with bounded responses and explicit revision provenance. [ADR 0010](decisions/0010-mcp-server.md) documents the protocol and trust boundaries.
+
 Four private workspaces share contracts. The arrows show **code dependencies**. The optional [canvas server](../apps/cli/src/canvas.ts) sends the completed v2 index and revision-checked source to the browser. [ADR 0003](decisions/0003-read-only-canvas.md) records the trade-offs.
 
 ```text

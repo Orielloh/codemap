@@ -316,3 +316,60 @@ test("the design board can resurface an older component while keeping alternativ
   draft.record({ kind: "component", path: "replacement" });
   assert.deepEqual(visibleComponents(draft, view.ids).ids, ["component:31"]);
 });
+
+test("runtime overlay projects only observed calls, flags failures and mutes unexecuted branches", () => {
+  const model = graphOf(index([file("a/entry.ts"), file("b/ran.ts"), file("c/skipped.ts")]));
+  const entryStep: Step = {
+    id: "entry",
+    symbol: "a/entry.ts#run",
+    label: "run",
+    kind: "entry",
+    range: { start: 0, end: 5 },
+    guards: [],
+    inputs: [],
+  };
+  const ranCall: Step = {
+    ...entryStep,
+    id: "call-ran",
+    kind: "call",
+    label: "ran()",
+    target: "b/ran.ts#ran",
+  };
+  const skippedCall: Step = {
+    ...entryStep,
+    id: "call-skipped",
+    kind: "call",
+    label: "skipped()",
+    target: "c/skipped.ts#skipped",
+  };
+  const view = project(model, undefined, 0);
+  const overlay = traceMap(view, {
+    model,
+    steps: [entryStep, ranCall, skippedCall],
+    active: ranCall,
+    choose: () => assert.fail(),
+    runtime: {
+      spans: [
+        {
+          frame: 0,
+          parent: null,
+          symbol: "a/entry.ts#run",
+          startUs: 0,
+          endUs: 50,
+          outcome: "failed",
+        },
+        { frame: 1, parent: 0, symbol: "b/ran.ts#ran", startUs: 5, endUs: 20, outcome: "returned" },
+        { frame: 2, parent: 0, symbol: "b/ran.ts#ran", startUs: 25, endUs: 45, outcome: "failed" },
+      ],
+      activeFrame: 2,
+      failedSymbols: new Set(["b/ran.ts#ran"]),
+    },
+  });
+  assert.deepEqual(overlay.edges, [
+    { from: "a", to: "b", sites: [ranCall], active: true, observed: 2, failed: true },
+  ]);
+  assert.equal(overlay.participants.has("c"), false);
+  assert.equal(overlay.failed.has("b"), true);
+  assert.equal(overlay.failed.has("a"), true);
+  assert.equal(overlay.failed.has("c"), false);
+});

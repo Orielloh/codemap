@@ -18,6 +18,7 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
+      "complexity": { "useLiteralKeys": "off" },
       "style": { "useImportType": "error", "noNonNullAssertion": "error" },
       "suspicious": { "noExplicitAny": "error" }
     }

@@ -21,6 +21,7 @@
     "diagnostics": "node apps/cli/dist/index.js --diagnostics",
     "transaction": "node apps/cli/dist/transaction.js",
     "evaluate": "node apps/cli/dist/evaluate.js",
+    "mcp": "node apps/cli/dist/mcp.js",
     "benchmark": "pnpm build && node benchmarks/analysis.ts && node benchmarks/project.ts"
   },
   "devDependencies": {

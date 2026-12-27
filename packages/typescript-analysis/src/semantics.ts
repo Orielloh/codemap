@@ -10,7 +10,7 @@ import ts from "typescript";
 import { AnalysisInputError } from "./input.js";
 import { type Body, implementation, operations } from "./operations.js";
 import { readPolicy } from "./policy.js";
-import { similarBodies } from "./similarity.js";
+import { passthroughWrappers, similarBodies } from "./similarity.js";
 import type { indexModules } from "./symbols.js";
 
 export function semanticQueries(
@@ -99,6 +99,7 @@ export function semanticQueries(
       {
         policy,
         clones: similarBodies(bodies, checker, signal),
+        wrappers: passthroughWrappers(bodies, checker, target, signal),
         forward: (entry) =>
           bodies.has(entry) ? trace({ entry, direction: "forward" }, signal) : undefined,
       },

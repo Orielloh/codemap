@@ -4,7 +4,7 @@ import { trace } from "./data.js";
 import { button, el, get } from "./dom.js";
 import { basename, type Graph } from "./graph.js";
 import { runtimePanel } from "./runtime.js";
-import { moduleOf, type TraceSelection } from "./trace-map.js";
+import { moduleOf, type RuntimeOverlay, type TraceSelection } from "./trace-map.js";
 import { traceSource } from "./trace-source.js";
 
 function name(model: Graph, id: string) {
@@ -49,6 +49,11 @@ export function tracePanel(highlight: (selection: TraceSelection | undefined) =>
     list.hidden = summary.hidden = get("trace-actions").hidden = mode !== "logic";
     toggle.setAttribute("aria-pressed", String(!coverage.hidden));
     playback.setAttribute("aria-pressed", String(!runtime.hidden));
+    if (mode !== "runtime" && selection?.runtime) {
+      const { runtime: _, ...rest } = selection;
+      selection = rest;
+      highlight(selection);
+    }
     if (mode === "logic" && selection)
       buttons.get(selection.active.id)?.scrollIntoView({ block: "nearest" });
   }
@@ -62,8 +67,8 @@ export function tracePanel(highlight: (selection: TraceSelection | undefined) =>
   }
   playback.onclick = () => {
     if (!selection || !result) return;
-    player ??= runtimePanel(runtime, selection.model, result, (step, open) =>
-      choose([step], open ? "inspect" : "play"),
+    player ??= runtimePanel(runtime, selection.model, result, (step, open, overlay) =>
+      choose([step], open ? "inspect" : "play", overlay),
     );
     showMode(runtime.hidden ? "runtime" : "logic");
     if (!runtime.hidden) player.sync();
@@ -97,7 +102,11 @@ export function tracePanel(highlight: (selection: TraceSelection | undefined) =>
   }
   get("stop").onclick = get("end-trace").onclick = close;
 
-  function choose(matches: readonly Step[], origin: "manual" | "inspect" | "play" = "manual") {
+  function choose(
+    matches: readonly Step[],
+    origin: "manual" | "inspect" | "play" = "manual",
+    overlay?: RuntimeOverlay,
+  ) {
     if (!selection || !(dialog instanceof HTMLDialogElement)) return;
     const active = matches[0];
     if (matches.length !== 1 || !active) {
@@ -115,7 +124,11 @@ export function tracePanel(highlight: (selection: TraceSelection | undefined) =>
       dialog.showModal();
       return;
     }
-    selection = { ...selection, active };
+    const nextRuntime = runtime.hidden ? undefined : (overlay ?? selection.runtime);
+    const { runtime: _, ...baseSelection } = selection;
+    selection = nextRuntime
+      ? { ...baseSelection, active, runtime: nextRuntime }
+      : { ...baseSelection, active };
     if (origin === "manual" && !runtime.hidden) player?.follow(active);
     evaluation?.select(active.id);
     for (const step of selection.steps) {
@@ -232,5 +245,18 @@ export function tracePanel(highlight: (selection: TraceSelection | undefined) =>
       ),
     );
   }
-  return { close, start, inspect, active: () => !flow.hidden };
+  return {
+    close,
+    start,
+    inspect,
+    active: () => !flow.hidden,
+    current: () =>
+      result
+        ? {
+            entry: result.entry,
+            direction: result.direction,
+            ...(result.slice && selection ? { criterion: selection.active.id } : {}),
+          }
+        : undefined,
+  };
 }

@@ -195,3 +195,32 @@ test("a module can participate in a workflow without its other implementations c
   assert.equal(matches?.symbols.length, 2);
   assert.ok(matches?.symbols.every((s) => !report.workflows[0]?.symbols.includes(s)));
 });
+
+test("pass-through wrappers are flagged as candidates while transforms, guards, async and defaults are excluded", () => {
+  const code = `
+  export function target(a: number, b: number) { return a + b; }
+  export function pureWrapper(a: number, b: number) { return target(a, b); }
+  export const arrowWrapper = (a: number, b: number) => target(a, b);
+  export function transformed(a: number, b: number) { return target(a + 1, b); }
+  export function reordered(a: number, b: number) { return target(b, a); }
+  export function guarded(a: number, b: number) { if (a < 0) return 0; return target(a, b); }
+  export async function asyncWrapper(a: number, b: number) { return target(a, b); }
+  export function defaulted(a: number, b = 1) { return target(a, b); }`;
+  const analysis = new TypeScriptProject("fixture").analyze(
+    new Map([
+      ["tsconfig.json", "{}"],
+      ["wrap.ts", code],
+    ]),
+  );
+  const report = analysis.diagnostics();
+  const wrappers = report.findings.filter((f) => f.rule === "wrapper");
+  assert.deepEqual(
+    wrappers.map((f) => f.symbols),
+    [
+      [symbolId(id("wrap.ts"), "pureWrapper"), symbolId(id("wrap.ts"), "target")],
+      [symbolId(id("wrap.ts"), "arrowWrapper"), symbolId(id("wrap.ts"), "target")],
+    ],
+  );
+  assert.equal(report.rules.wrapper.confidence, "Candidate");
+  assert.equal(report.rules.wrapper.severity, "Review");
+});

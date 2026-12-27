@@ -507,6 +507,15 @@
     border-color: var(--blue);
     box-shadow: 0 0 0 3px #3469ed21;
   }
+  .node.runtime-failed {
+    border-color: #c74131;
+    box-shadow: 0 0 0 3px #c7413122;
+  }
+  .node .file.runtime-failed,
+  .node .symbol.runtime-failed {
+    background: #fdeceb;
+    color: #9f291c;
+  }
   .node .file.traced,
   .node .symbol.traced {
     background: #e3edff;
@@ -515,11 +524,20 @@
   .wire.call {
     --line: #3974ec;
   }
+  .wire.call.runtime {
+    --line: #0d8568;
+  }
+  .wire.call.runtime.failed {
+    --line: #c74131;
+  }
   .wire.call .line {
     stroke-width: 2.6;
   }
   .wire.call.current {
     --line: #773bb8;
+  }
+  .wire.call.runtime.failed.current {
+    --line: #a92819;
   }
   .wire.call.current .line {
     stroke-width: 4;
@@ -527,6 +545,10 @@
   .wire.call.current rect {
     fill: #ede4fe;
     stroke: #773bb8;
+  }
+  .wire.call.runtime.failed rect {
+    fill: #fdeceb;
+    stroke: #c74131;
   }
   main[data-view] :is(#explorer, #show, .tabs, .filter) {
     display: none;

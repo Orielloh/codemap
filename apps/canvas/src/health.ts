@@ -33,7 +33,28 @@ function filters(model: HealthModel, change: (results: Review[]) => void) {
   }
   const attributes = ["category", "severity", "confidence", "evidence"] as const;
   const prompts = ["All categories", "All severities", "All confidence levels", "All evidence"];
+  let severitySelect: HTMLSelectElement | undefined;
+  const hasActionable = model.results.some((r) => r.rule.severity !== "Information");
   for (const [i, key] of attributes.entries()) {
+    if (key === "severity") {
+      const select = el("select");
+      select.setAttribute("aria-label", prompts[i] ?? key);
+      select.append(new Option("Actionable only", "actionable"));
+      select.append(new Option("All severities", ""));
+      for (const value of new Set(model.results.map((r) => r.rule.severity)))
+        select.append(new Option(value, value));
+      select.value = hasActionable ? "actionable" : "";
+      matchers.push((r) =>
+        select.value === "actionable"
+          ? r.rule.severity !== "Information"
+          : !select.value || r.rule.severity === select.value,
+      );
+      select.onchange = () =>
+        change(model.results.filter((r) => matchers.every((test) => test(r))));
+      severitySelect = select;
+      extra.append(select);
+      continue;
+    }
     const select = field(
       prompts[i] ?? key,
       i === 0 ? categories : model.results.map((r) => r.rule[key]),
@@ -57,6 +78,9 @@ function filters(model: HealthModel, change: (results: Review[]) => void) {
     field("All workflows", model.workflows.keys(), (r, v) => r.names.has(v)),
   );
   container.replaceChildren(fields, extra);
+  return severitySelect?.value === "actionable"
+    ? model.results.filter((r) => r.rule.severity !== "Information")
+    : model.results;
 }
 
 function traceButtons(model: HealthModel, names: Iterable<string>, begin: (id: string) => void) {
@@ -213,8 +237,8 @@ export function healthPanel(
       if (controller.signal.aborted) return;
       const data = healthModel(graph, report);
       model = data;
-      filters(data, (items) => display(data, items));
-      display(data, data.results);
+      const initial = filters(data, (items) => display(data, items));
+      display(data, initial);
     } catch (error) {
       if (controller.signal.aborted) return;
       summary.textContent = error instanceof Error ? error.message : "Diagnostics unavailable.";

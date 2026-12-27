@@ -92,6 +92,17 @@ export const diagnosticRules = {
     verify:
       "Compare outputs, errors, side effects and authorization behavior on the same representative inputs.",
   },
+  wrapper: {
+    category: "Redundancy",
+    severity: "Review",
+    confidence: "Candidate",
+    evidence: "Syntax",
+    caveat:
+      "A forwarding wrapper can intentionally stabilize a public API, narrow types or decouple callers from an internal module.",
+    action: "Check whether callers need this indirection or can invoke the target directly.",
+    verify:
+      "Check public exports, types and consumer tests before inlining or removing the wrapper.",
+  },
   flow: {
     category: "Contribution",
     severity: "Information",

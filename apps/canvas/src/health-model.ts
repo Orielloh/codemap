@@ -13,6 +13,7 @@ export const labels = {
   cycle: "Cycle",
   crossing: "Directory crossings",
   similar: "Similar bodies",
+  wrapper: "Pass-through wrapper",
   flow: "Workflow",
   role: "Declared role",
   noConsumer: "No indexed consumer",

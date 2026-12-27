@@ -11,17 +11,18 @@ import { evaluationGuide } from "./coverage.js";
 import { button, el } from "./dom.js";
 import type { Graph } from "./graph.js";
 import { executionRows, ms } from "./runtime-rows.js";
+import type { RuntimeOverlay } from "./trace-map.js";
 
 export function runtimePanel(
   host: HTMLElement,
   model: Graph,
   trace: FunctionTrace,
-  select: (step: Step, open: boolean) => void,
+  select: (step: Step, open: boolean, overlay?: RuntimeOverlay) => void,
 ) {
   const notice = el(
     "p",
     "runtime-note",
-    "Load an approved local runtime report to replay calls, state changes and failures. The map shows static connections.",
+    "Load an approved local runtime report to replay observed calls, timing, state changes and failures on the map.",
   );
   notice.setAttribute("role", "status");
   const file = el("input");
@@ -191,6 +192,13 @@ export function runtimePanel(
       focusRow = refresh();
       focusRow(position);
     };
+    const failedSymbols = new Set<string>();
+    for (const event of events) {
+      if (event.kind === "fail" || event.kind === "throw") {
+        const failedStep = trace.steps[event.step];
+        if (failedStep) failedSymbols.add(failedStep.symbol);
+      }
+    }
     function move(i: number, open = false, notify = true) {
       const event = events[i];
       if (!event) return;
@@ -202,7 +210,8 @@ export function runtimePanel(
       next.disabled = i === events.length - 1;
       cursor.textContent = `${i + 1} / ${events.length} · ${ms(event.atUs)} · ${event.kind}`;
       focusRow(i);
-      if (notify && !host.hidden && panel.isConnected) select(step, open);
+      if (notify && !host.hidden && panel.isConnected)
+        select(step, open, { spans: analysis.spans, activeFrame: event.frame, failedSymbols });
       if (next.disabled) pause();
     }
     if (!events.length) {
@@ -234,7 +243,7 @@ export function runtimePanel(
       const report = readExecution(JSON.parse(await selected.text()), model.index, trace);
       if (!host.contains(body)) return;
       guide.open = false;
-      notice.textContent = `${report.suite} · ${report.node} · ${report.recordedAt.slice(0, 10)} · Unauthenticated · Static map`;
+      notice.textContent = `${report.suite} · ${report.node} · ${report.recordedAt.slice(0, 10)} · Observed playback`;
       display(report);
     } catch (error) {
       notice.textContent =

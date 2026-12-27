@@ -22,6 +22,10 @@ Choose **Design** to open the [proposal sandbox](docs/proposals.md). Start with 
 
 Choose **Trace → Coverage** for [architectural evaluation](docs/evaluation.md). Compare individual tests against the selected functionality, inspect observed branches and export verification gaps. Try the indexed `testLeads` function with its own suite.
 
+Choose **Trace → Runtime** for [local runtime intelligence](docs/runtime.md). Record bounded execution events (`pnpm --silent evaluate --runtime ...`) and replay observed calls, timing, state writes, failures and case diffs directly on the map.
+
+Run `pnpm --silent mcp codemap` to expose CodeMap’s read-only [MCP server](docs/mcp.md) to external coding agents over stdio (`codemap_overview`, `codemap_search`, `codemap_inspect_module`, `codemap_trace`, `codemap_diagnostics`, `codemap_impact`).
+
 Use **Design → History → Review implementation** to inspect a proposal. The [controlled implementation guide](docs/transactions.md) walks through CLI approval, isolated TypeScript dependency edits, verification with a trusted Node test suite and guarded rollback.
 
 The [project index](docs/project-index.md) follows `tsconfig.json` and its project references. Find `TypeScriptProject` in the CLI module's bindings. Its dependency points to a package entry point and the binding points to the class definition behind that entry point. To focus on a single project, use `pnpm --silent index codemap apps/cli/tsconfig.json`.

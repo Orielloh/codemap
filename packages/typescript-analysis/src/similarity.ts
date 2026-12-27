@@ -59,3 +59,59 @@ export function similarBodies(
   }
   return [...groups.values()].filter((group) => group.length > 1);
 }
+
+function forwardedCall(fn: Body): ts.CallExpression | undefined {
+  if (fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) || fn.asteriskToken) return;
+  if (!fn.body) return;
+  let expression: ts.Expression | undefined;
+  if (ts.isBlock(fn.body)) {
+    if (fn.body.statements.length !== 1) return;
+    const statement = fn.body.statements[0];
+    if (statement && ts.isReturnStatement(statement)) expression = statement.expression;
+  } else {
+    expression = fn.body;
+  }
+  if (!expression) return;
+  while (ts.isParenthesizedExpression(expression)) expression = expression.expression;
+  return ts.isCallExpression(expression) ? expression : undefined;
+}
+
+export function passthroughWrappers(
+  bodies: ReadonlyMap<string, Body>,
+  checker: ts.TypeChecker,
+  target: (call: ts.CallExpression) => string | undefined,
+  signal?: AbortSignal,
+) {
+  const results: { symbol: string; target: string }[] = [];
+  for (const [id, fn] of bodies) {
+    signal?.throwIfAborted();
+    const call = forwardedCall(fn);
+    if (!call || call.arguments.length !== fn.parameters.length) continue;
+    let exactForward = true;
+    for (let i = 0; i < fn.parameters.length; i++) {
+      const param = fn.parameters[i];
+      const arg = call.arguments[i];
+      if (
+        !param ||
+        !arg ||
+        param.dotDotDotToken ||
+        param.initializer ||
+        !ts.isIdentifier(param.name) ||
+        !ts.isIdentifier(arg)
+      ) {
+        exactForward = false;
+        break;
+      }
+      const paramSym = checker.getSymbolAtLocation(param.name);
+      const argSym = checker.getSymbolAtLocation(arg);
+      if (!paramSym || paramSym !== argSym) {
+        exactForward = false;
+        break;
+      }
+    }
+    if (!exactForward) continue;
+    const callee = target(call);
+    if (callee && callee !== id) results.push({ symbol: id, target: callee });
+  }
+  return results;
+}

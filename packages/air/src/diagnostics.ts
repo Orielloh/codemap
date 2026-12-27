@@ -62,6 +62,7 @@ export interface Diagnostics extends AnalysisContext {
 export interface DiagnosticEvidence {
   readonly policy: DiagnosticPolicy;
   readonly clones: readonly (readonly string[])[];
+  readonly wrappers?: readonly { readonly symbol: string; readonly target: string }[];
   readonly forward: (entry: string) => FunctionTrace | undefined;
 }
 
@@ -378,7 +379,7 @@ export function diagnose(
   signal?.throwIfAborted();
   const findings: Finding[] = [];
   const graph = buildTopology(index, signal);
-  const { policy, clones } = observations;
+  const { policy, clones, wrappers = [] } = observations;
   const boundaries = checkBoundaries(graph, policy, findings, signal);
   const regions = analyzeRegions(graph, findings, signal);
   for (const symbols of clones) {
@@ -391,6 +392,22 @@ export function diagnose(
       modules,
       links: [],
       symbols,
+    });
+  }
+  const symbolNames = new Map<string, string>();
+  for (const file of index.modules) {
+    for (const sym of file.symbols) symbolNames.set(sym.id, `${sym.name} (${file.path})`);
+  }
+  for (const { symbol, target } of wrappers) {
+    signal?.throwIfAborted();
+    const modules = graph.modulesFor([symbol, target]);
+    findings.push({
+      rule: "wrapper",
+      title: symbolNames.get(symbol) ?? symbol,
+      detail: `Forwards parameters unchanged to ${symbolNames.get(target) ?? target}.`,
+      modules,
+      links: [],
+      symbols: [symbol, target],
     });
   }
 

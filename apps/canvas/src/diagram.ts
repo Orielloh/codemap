@@ -120,17 +120,23 @@ export function diagram(actions: Actions) {
               review ? review.links.has(link.declaration.id) : matches(link, lens),
             )
           : [];
-      const count = calls?.sites.length ?? links.length;
+      const count = calls ? (calls.observed ?? calls.sites.length) : links.length;
       if (!count) continue;
+      const runtimeEdge = calls?.observed !== undefined;
       const g = svg("g", {
         class: calls
-          ? "wire call" + (calls.active ? " current" : "")
+          ? "wire call" +
+            (runtimeEdge ? " runtime" : "") +
+            (calls.failed ? " failed" : "") +
+            (calls.active ? " current" : "")
           : review
             ? "wire evidence"
             : "wire",
         tabindex: 0,
         role: "button",
-        "aria-label": `${bundle.from} to ${bundle.to}, ${count} ${calls ? "call sites" : "declarations"}`,
+        "aria-label": `${bundle.from} to ${bundle.to}, ${count} ${
+          calls ? (runtimeEdge ? "observed calls" : "call sites") : "declarations"
+        }`,
       });
       const open = () => {
         if (calls) {
@@ -174,6 +180,7 @@ export function diagram(actions: Actions) {
       const participants = overlay?.participants ?? review?.participants;
       item.classList.toggle("muted", !!participants && !participants.has(id));
       item.classList.toggle("diagnosed", review?.participants.has(id) ?? false);
+      item.classList.toggle("runtime-failed", overlay?.failed.has(id) ?? false);
       item.classList.toggle(
         "traced",
         !!selection &&
@@ -338,7 +345,23 @@ export function diagram(actions: Actions) {
     get("reset").hidden = true;
     show(graph, true);
   };
-  new ResizeObserver(fit).observe(viewport);
+  let lastSize = { width: 0, height: 0 };
+  new ResizeObserver(() => {
+    const vw = viewport.clientWidth,
+      vh = viewport.clientHeight;
+    if (!vw || !vh) return;
+    if (!lastSize.width || !lastSize.height) {
+      lastSize = { width: vw, height: vh };
+      if (boxes.size) fit();
+      return;
+    }
+    offset = {
+      x: offset.x + (vw - lastSize.width) / 2,
+      y: offset.y + (vh - lastSize.height) / 2,
+    };
+    lastSize = { width: vw, height: vh };
+    transform();
+  }).observe(viewport);
   return {
     show,
     fit,

@@ -66,6 +66,11 @@
       "reason": "Local evaluation entry invoked by the evaluate command."
     },
     {
+      "file": "apps/cli/src/mcp.ts",
+      "kind": "external",
+      "reason": "Local read-only MCP stdio server invoked by coding agents."
+    },
+    {
       "file": "apps/cli/src/suite-reporter.ts",
       "kind": "infrastructure",
       "reason": "Loaded by Node as a test reporter for baseline and candidate runs."

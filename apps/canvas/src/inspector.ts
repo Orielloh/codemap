@@ -8,6 +8,7 @@ export function inspector(begin: (id: string) => void, canTrace: (id: string) =>
     body = get("details");
   let request: AbortController | undefined;
   let last: Element | null = null;
+  let inspected: { file: string; symbol?: string } | undefined;
   function select(file?: string, symbol?: string, group?: string) {
     for (const row of document.querySelectorAll<HTMLElement>("[data-id], [data-key], .selected")) {
       const id = row.dataset["id"];
@@ -18,6 +19,7 @@ export function inspector(begin: (id: string) => void, canTrace: (id: string) =>
   function close() {
     request?.abort();
     panel.hidden = true;
+    inspected = undefined;
     if (last instanceof HTMLElement && last.isConnected) last.focus({ preventScroll: true });
     last = null;
     select();
@@ -143,6 +145,7 @@ export function inspector(begin: (id: string) => void, canTrace: (id: string) =>
     section("Evidence", links, (link) => dependency(graph, link));
   }
   function inspect(graph: Graph, file: IndexedModule, symbolId?: string, back?: () => void) {
+    inspected = symbolId ? { file: file.id, symbol: symbolId } : { file: file.id };
     select(file.id, symbolId, graph.owners.get(file.id)?.key);
     const symbol = file.symbols.find((s) => s.id === symbolId);
     if (symbol) {
@@ -196,5 +199,5 @@ export function inspector(begin: (id: string) => void, canTrace: (id: string) =>
       button(link.from.path, () => bundle(graph, [link]), "link", "back"),
     );
   }
-  return { close, inspect, bundle, start, section, code };
+  return { close, inspect, bundle, start, section, code, current: () => inspected };
 }

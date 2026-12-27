@@ -1,0 +1,818 @@
+import { AnalysisInputError, type TypeScriptProject } from "@codemap/typescript-analysis";
+
+type Analysis = ReturnType<TypeScriptProject["analyze"]>;
+type Module = Analysis["index"]["modules"][number];
+type Diagnostics = ReturnType<Analysis["diagnostics"]>;
+
+interface JsonRpcRequest {
+  readonly jsonrpc: "2.0";
+  readonly id?: string | number | null;
+  readonly method: string;
+  readonly params?: unknown;
+}
+
+const protocolVersions = new Set(["2025-03-26", "2024-11-05"]);
+
+const readOnlyAnnotations = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const;
+
+export const mcpTools = [
+  {
+    name: "codemap_overview",
+    description:
+      "Return a bounded architectural overview of the indexed TypeScript workspace: revision, counts, directory/package groups, and inter-group dependency counts.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 200,
+          description: "Maximum number of groups to return (default 50).",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+  },
+  {
+    name: "codemap_search",
+    description:
+      "Search indexed modules and symbols by case-insensitive substring. Returns canonical module and symbol IDs for use with other CodeMap tools.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Substring to match against file paths or symbols." },
+        kind: {
+          type: "string",
+          enum: ["all", "module", "symbol"],
+          description: "Filter results to modules, symbols, or both (default all).",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+          description: "Maximum number of matches to return (default 30).",
+        },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+  },
+  {
+    name: "codemap_inspect_module",
+    description:
+      "Inspect one indexed module by relative path or canonical ID: owning tsconfig, symbols, exports, outgoing dependencies (resolved and unresolved), incoming dependents, and diagnostic profile.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        module: {
+          type: "string",
+          description: "Relative file path (e.g. apps/cli/src/index.ts) or canonical module ID.",
+        },
+      },
+      required: ["module"],
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+  },
+  {
+    name: "codemap_trace",
+    description:
+      "Run a static functionality trace (forward callees, reverse callers, or both) from a traceable function symbol, with optional backward input slicing.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        entry: {
+          type: "string",
+          description: "Canonical symbol ID (e.g. module:repo/path.ts#fnName).",
+        },
+        file: {
+          type: "string",
+          description: "Relative module path (alternative to entry, paired with symbol).",
+        },
+        symbol: {
+          type: "string",
+          description: "Symbol name inside file (alternative to entry, paired with file).",
+        },
+        direction: {
+          type: "string",
+          enum: ["forward", "reverse", "both"],
+          description: "Trace direction (default forward).",
+        },
+        criterion: {
+          type: "string",
+          description: "Optional operation ID to compute a backward input slice.",
+        },
+        maxSteps: {
+          type: "integer",
+          minimum: 1,
+          maximum: 320,
+          description: "Maximum trace steps to include in the response (default 120).",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+  },
+  {
+    name: "codemap_diagnostics",
+    description:
+      "Run static architectural diagnostics (boundaries, cycles, cohesion, coupling, structural clones, workflow contributions). Defaults to actionable findings (Required and Review) unless includeInfo is true.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        severity: {
+          type: "string",
+          enum: ["Required", "Review", "Information"],
+          description: "Filter findings to one severity level.",
+        },
+        category: {
+          type: "string",
+          enum: ["Boundary", "Coupling", "Cohesion", "Redundancy", "Contribution"],
+          description: "Filter findings to one category.",
+        },
+        module: {
+          type: "string",
+          description: "Filter findings touching a specific module path or canonical ID.",
+        },
+        includeInfo: {
+          type: "boolean",
+          description: "Include informational inventory findings (default false).",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 200,
+          description: "Maximum findings to return (default 50).",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+  },
+  {
+    name: "codemap_impact",
+    description:
+      "Analyze deterministic reverse impact for a module or symbol: direct importers, transitive reverse dependents, reverse callers (for traceable functions), and affected declared workflows.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target: {
+          type: "string",
+          description: "Relative module path, canonical module ID, or canonical symbol ID.",
+        },
+        maxDepth: {
+          type: "integer",
+          minimum: 1,
+          maximum: 10,
+          description: "Maximum reverse dependency hops to traverse (default 4).",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 200,
+          description: "Maximum dependent modules to return (default 50).",
+        },
+      },
+      required: ["target"],
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+  },
+] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function readInteger(
+  args: Record<string, unknown>,
+  key: string,
+  fallback: number,
+  min: number,
+  max: number,
+) {
+  const value = args[key];
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    throw new AnalysisInputError(`Expected ${key} to be an integer between ${min} and ${max}.`);
+  }
+  return value;
+}
+
+function readOptionalString(args: Record<string, unknown>, key: string) {
+  const value = args[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new AnalysisInputError(`Expected ${key} to be a string.`);
+  return value;
+}
+
+function readRequiredString(args: Record<string, unknown>, key: string) {
+  const value = readOptionalString(args, key);
+  if (value === undefined) throw new AnalysisInputError(`Missing required argument: ${key}.`);
+  return value;
+}
+
+function groupKey(module: Module) {
+  const dir = module.config.slice(0, Math.max(0, module.config.lastIndexOf("/")));
+  return dir || (module.path.includes("/") ? (module.path.split("/")[0] ?? ".") : ".");
+}
+
+function findModule(modules: readonly Module[], ref: string) {
+  return modules.find((m) => m.id === ref || m.path === ref);
+}
+
+function moduleOfSymbol(symbolId: string) {
+  const hash = symbolId.indexOf("#");
+  return hash >= 0 ? symbolId.slice(0, hash) : undefined;
+}
+
+function unresolvedKind(specifier: string): "node-builtin" | "missing-local" | "external-package" {
+  if (specifier.startsWith("node:")) return "node-builtin";
+  if (specifier.startsWith("./") || specifier.startsWith("../")) return "missing-local";
+  return "external-package";
+}
+
+function packageRoot(specifier: string) {
+  if (specifier.startsWith("node:")) return specifier;
+  if (specifier.startsWith("@")) return specifier.split("/").slice(0, 2).join("/");
+  return specifier.split("/")[0] ?? specifier;
+}
+
+function handleOverview(analysis: Analysis, args: Record<string, unknown>) {
+  const limit = readInteger(args, "limit", 50, 1, 200);
+  const { index } = analysis;
+  const byId = new Map(index.modules.map((m) => [m.id, m]));
+  const groups = new Map<
+    string,
+    { group: string; config: string; modules: number; symbols: number }
+  >();
+  const edges = new Map<string, { from: string; to: string; declarations: number }>();
+  const externalPackages = new Map<string, number>();
+  let totalSymbols = 0;
+  let totalDependencies = 0;
+  let totalUnresolved = 0;
+  let missingLocal = 0;
+
+  for (const mod of index.modules) {
+    const key = groupKey(mod);
+    const entry = groups.get(key) ?? { group: key, config: mod.config, modules: 0, symbols: 0 };
+    entry.modules++;
+    entry.symbols += mod.symbols.length;
+    groups.set(key, entry);
+    totalSymbols += mod.symbols.length;
+    for (const dep of mod.dependencies) {
+      totalDependencies++;
+      if (!dep.target) {
+        totalUnresolved++;
+        const kind = unresolvedKind(dep.specifier);
+        if (kind === "missing-local") missingLocal++;
+        else {
+          const pkg = packageRoot(dep.specifier);
+          externalPackages.set(pkg, (externalPackages.get(pkg) ?? 0) + 1);
+        }
+        continue;
+      }
+      const target = byId.get(dep.target);
+      if (!target) continue;
+      const to = groupKey(target);
+      if (to === key) continue;
+      const pair = `${key}\0${to}`;
+      const edge = edges.get(pair) ?? { from: key, to, declarations: 0 };
+      edge.declarations++;
+      edges.set(pair, edge);
+    }
+  }
+
+  const allGroups = [...groups.values()].sort((a, b) => a.group.localeCompare(b.group));
+  const shownGroups = allGroups.slice(0, limit);
+  const visible = new Set(shownGroups.map((g) => g.group));
+  const allEdges = [...edges.values()]
+    .filter((e) => visible.has(e.from) && visible.has(e.to))
+    .sort((a, b) => b.declarations - a.declarations || a.from.localeCompare(b.from));
+  const externals = [...externalPackages.entries()]
+    .map(([specifier, declarations]) => ({ specifier, declarations }))
+    .sort((a, b) => b.declarations - a.declarations || a.specifier.localeCompare(b.specifier));
+
+  return {
+    repository: index.repository,
+    config: index.config,
+    revision: index.revision,
+    analyzer: index.analyzer,
+    evidence: index.evidence,
+    counts: {
+      modules: index.modules.length,
+      symbols: totalSymbols,
+      traceableFunctions: analysis.functions.length,
+      dependencies: totalDependencies,
+      unresolved: totalUnresolved,
+      missingLocal,
+      externalPackages: externals.length,
+      groups: allGroups.length,
+    },
+    groups: shownGroups,
+    interGroupDependencies: allEdges.slice(0, 200),
+    externalPackages: externals.slice(0, 50),
+    truncated:
+      allGroups.length > shownGroups.length || allEdges.length > 200 || externals.length > 50,
+  };
+}
+
+function handleSearch(analysis: Analysis, args: Record<string, unknown>) {
+  const rawQuery = readRequiredString(args, "query").trim();
+  const kind = readOptionalString(args, "kind") ?? "all";
+  if (kind !== "all" && kind !== "module" && kind !== "symbol") {
+    throw new AnalysisInputError("Expected kind to be all, module, or symbol.");
+  }
+  const limit = readInteger(args, "limit", 30, 1, 100);
+  const term = rawQuery.toLowerCase();
+  const traceable = new Set(analysis.functions);
+  const matches: (
+    | { kind: "module"; id: string; path: string; config: string; symbolCount: number }
+    | {
+        kind: "symbol";
+        id: string;
+        name: string;
+        path: string;
+        traceable: boolean;
+        declarations: readonly { kind: string; start: number; end: number }[];
+      }
+  )[] = [];
+  let totalMatches = 0;
+
+  for (const mod of analysis.index.modules) {
+    if ((kind === "all" || kind === "module") && mod.path.toLowerCase().includes(term)) {
+      totalMatches++;
+      if (matches.length < limit) {
+        matches.push({
+          kind: "module",
+          id: mod.id,
+          path: mod.path,
+          config: mod.config,
+          symbolCount: mod.symbols.length,
+        });
+      }
+    }
+    if (kind === "all" || kind === "symbol") {
+      for (const sym of mod.symbols) {
+        if (!sym.name.toLowerCase().includes(term)) continue;
+        totalMatches++;
+        if (matches.length < limit) {
+          matches.push({
+            kind: "symbol",
+            id: sym.id,
+            name: sym.name,
+            path: mod.path,
+            traceable: traceable.has(sym.id),
+            declarations: sym.declarations.map((d) => ({
+              kind: d.kind,
+              start: d.range.start,
+              end: d.range.end,
+            })),
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    repository: analysis.index.repository,
+    revision: analysis.index.revision,
+    evidence: analysis.index.evidence,
+    query: rawQuery,
+    totalMatches,
+    truncated: totalMatches > matches.length,
+    matches,
+  };
+}
+
+function handleInspectModule(
+  analysis: Analysis,
+  diagnostics: () => Diagnostics,
+  args: Record<string, unknown>,
+) {
+  const ref = readRequiredString(args, "module");
+  const { index } = analysis;
+  const mod = findModule(index.modules, ref);
+  if (!mod) throw new AnalysisInputError(`Module not found in index: ${ref}`);
+  const byId = new Map(index.modules.map((m) => [m.id, m]));
+  const traceable = new Set(analysis.functions);
+
+  const incoming: {
+    from: string;
+    fromId: string;
+    kind: string;
+    specifier: string;
+    typeOnly: boolean;
+  }[] = [];
+  for (const other of index.modules) {
+    for (const dep of other.dependencies) {
+      if (dep.target === mod.id) {
+        incoming.push({
+          from: other.path,
+          fromId: other.id,
+          kind: dep.kind,
+          specifier: dep.specifier,
+          typeOnly: dep.typeOnly,
+        });
+      }
+    }
+  }
+
+  const profile = diagnostics().profiles.find((p) => p.module === mod.id) ?? null;
+
+  return {
+    repository: index.repository,
+    revision: index.revision,
+    analyzer: index.analyzer,
+    evidence: index.evidence,
+    module: { id: mod.id, path: mod.path, config: mod.config, length: mod.length },
+    profile,
+    symbols: mod.symbols.map((s) => ({
+      id: s.id,
+      name: s.name,
+      traceable: traceable.has(s.id),
+      declarations: s.declarations,
+    })),
+    exports: mod.exports,
+    outgoing: mod.dependencies.map((d) => ({
+      id: d.id,
+      kind: d.kind,
+      typeOnly: d.typeOnly,
+      specifier: d.specifier,
+      target: d.target ? (byId.get(d.target)?.path ?? d.target) : null,
+      targetId: d.target,
+      unresolvedKind: d.target ? null : unresolvedKind(d.specifier),
+      bindings: d.bindings.map((b) => ({ name: b.name, typeOnly: b.typeOnly, target: b.target })),
+      range: d.range,
+    })),
+    incoming,
+  };
+}
+
+function handleTrace(analysis: Analysis, args: Record<string, unknown>) {
+  let entry = readOptionalString(args, "entry");
+  const file = readOptionalString(args, "file");
+  const symbolName = readOptionalString(args, "symbol");
+  const direction = readOptionalString(args, "direction") ?? "forward";
+  const criterion = readOptionalString(args, "criterion");
+  const maxSteps = readInteger(args, "maxSteps", 120, 1, 320);
+
+  if (direction !== "forward" && direction !== "reverse" && direction !== "both") {
+    throw new AnalysisInputError("Expected direction to be forward, reverse, or both.");
+  }
+  if (!entry) {
+    if (!file || !symbolName) {
+      throw new AnalysisInputError(
+        "Provide either entry (canonical symbol ID) or both file and symbol.",
+      );
+    }
+    const mod = findModule(analysis.index.modules, file);
+    if (!mod) throw new AnalysisInputError(`Module not found in index: ${file}`);
+    const match = mod.symbols.find((s) => s.name === symbolName);
+    if (!match) throw new AnalysisInputError(`Symbol ${symbolName} not found in ${mod.path}.`);
+    entry = match.id;
+  }
+
+  const trace = analysis.trace({
+    entry,
+    direction,
+    ...(criterion !== undefined ? { criterion } : {}),
+  });
+  const included = trace.slice ? new Set(trace.slice) : undefined;
+  const activeSteps = included ? trace.steps.filter((s) => included.has(s.id)) : trace.steps;
+  const byId = new Map(analysis.index.modules.map((m) => [m.id, m]));
+  const modules = new Set<string>();
+  const symbols = new Set<string>();
+  const callEdgeMap = new Map<string, { from: string; to: string; sites: number }>();
+  const gaps: { id: string; symbol: string; kind: "unresolved" | "boundary"; label: string }[] = [];
+
+  for (const step of activeSteps) {
+    symbols.add(step.symbol);
+    const modId = moduleOfSymbol(step.symbol);
+    if (modId) modules.add(byId.get(modId)?.path ?? modId);
+    if (step.kind === "call") {
+      symbols.add(step.target);
+      const targetMod = moduleOfSymbol(step.target);
+      if (targetMod) modules.add(byId.get(targetMod)?.path ?? targetMod);
+      const pair = `${step.symbol}\0${step.target}`;
+      const edge = callEdgeMap.get(pair) ?? { from: step.symbol, to: step.target, sites: 0 };
+      edge.sites++;
+      callEdgeMap.set(pair, edge);
+    }
+    if (step.kind === "unresolved" || step.kind === "boundary") {
+      gaps.push({ id: step.id, symbol: step.symbol, kind: step.kind, label: step.label });
+    }
+  }
+
+  return {
+    repository: trace.repository,
+    revision: trace.revision,
+    analyzer: trace.analyzer,
+    evidence: trace.evidence,
+    entry: trace.entry,
+    direction: trace.direction,
+    truncated: trace.truncated || activeSteps.length > maxSteps,
+    traceTruncated: trace.truncated,
+    totalSteps: activeSteps.length,
+    sliced: trace.slice !== null,
+    participants: { modules: [...modules], symbols: [...symbols] },
+    callEdges: [...callEdgeMap.values()],
+    gaps: gaps.slice(0, 50),
+    steps: activeSteps.slice(0, maxSteps),
+  };
+}
+
+function handleDiagnostics(
+  analysis: Analysis,
+  diagnostics: () => Diagnostics,
+  args: Record<string, unknown>,
+) {
+  const report = diagnostics();
+  const severity = readOptionalString(args, "severity");
+  const category = readOptionalString(args, "category");
+  const moduleRef = readOptionalString(args, "module");
+  const includeInfo = args["includeInfo"] === true || severity === "Information";
+  const limit = readInteger(args, "limit", 50, 1, 200);
+
+  if (severity && !["Required", "Review", "Information"].includes(severity)) {
+    throw new AnalysisInputError("Expected severity to be Required, Review, or Information.");
+  }
+  if (
+    category &&
+    !["Boundary", "Coupling", "Cohesion", "Redundancy", "Contribution"].includes(category)
+  ) {
+    throw new AnalysisInputError(
+      "Expected category to be Boundary, Coupling, Cohesion, Redundancy, or Contribution.",
+    );
+  }
+
+  let targetModuleId: string | undefined;
+  if (moduleRef) {
+    const mod = findModule(analysis.index.modules, moduleRef);
+    if (!mod) throw new AnalysisInputError(`Module not found in index: ${moduleRef}`);
+    targetModuleId = mod.id;
+  }
+
+  const byId = new Map(analysis.index.modules.map((m) => [m.id, m.path]));
+  const counts = { Required: 0, Review: 0, Information: 0 };
+  for (const finding of report.findings) {
+    const rule = report.rules[finding.rule];
+    counts[rule.severity]++;
+  }
+
+  const filtered = report.findings.filter((finding) => {
+    const rule = report.rules[finding.rule];
+    if (!includeInfo && rule.severity === "Information") return false;
+    if (severity && rule.severity !== severity) return false;
+    if (category && rule.category !== category) return false;
+    if (targetModuleId && !finding.modules.includes(targetModuleId)) return false;
+    return true;
+  });
+
+  const order = { Required: 0, Review: 1, Information: 2 };
+  filtered.sort(
+    (a, b) => order[report.rules[a.rule].severity] - order[report.rules[b.rule].severity],
+  );
+
+  return {
+    repository: report.repository,
+    revision: report.revision,
+    analyzer: report.analyzer,
+    evidence: "static",
+    summary: {
+      totalFindings: report.findings.length,
+      bySeverity: counts,
+      matchedFindings: filtered.length,
+      truncated: filtered.length > limit,
+    },
+    boundaries: report.boundaries,
+    workflows: report.workflows.map(({ name, entry, gaps, truncated, symbols }) => ({
+      name,
+      entry,
+      gaps,
+      truncated,
+      symbolCount: symbols.length,
+    })),
+    findings: filtered.slice(0, limit).map((finding) => {
+      const rule = report.rules[finding.rule];
+      return {
+        rule: finding.rule,
+        category: rule.category,
+        severity: rule.severity,
+        confidence: rule.confidence,
+        evidence: rule.evidence,
+        title: finding.title,
+        detail: finding.detail,
+        modules: finding.modules.map((id) => byId.get(id) ?? id),
+        symbols: finding.symbols,
+        links: finding.links,
+      };
+    }),
+  };
+}
+
+function handleImpact(
+  analysis: Analysis,
+  diagnostics: () => Diagnostics,
+  args: Record<string, unknown>,
+) {
+  const target = readRequiredString(args, "target");
+  const maxDepth = readInteger(args, "maxDepth", 4, 1, 10);
+  const limit = readInteger(args, "limit", 50, 1, 200);
+  const { index } = analysis;
+  const byId = new Map(index.modules.map((m) => [m.id, m]));
+
+  const symbolModId = moduleOfSymbol(target);
+  const mod = findModule(index.modules, symbolModId ?? target);
+  if (!mod) throw new AnalysisInputError(`Target not found in index: ${target}`);
+  const isSymbol = symbolModId !== undefined;
+  if (isSymbol && !mod.symbols.some((s) => s.id === target)) {
+    throw new AnalysisInputError(`Symbol not found in index: ${target}`);
+  }
+
+  const incoming = new Map<string, Set<string>>();
+  for (const file of index.modules) {
+    for (const dep of file.dependencies) {
+      if (!dep.target || dep.target === file.id) continue;
+      const callers = incoming.get(dep.target) ?? new Set<string>();
+      callers.add(file.id);
+      incoming.set(dep.target, callers);
+    }
+  }
+
+  const visited = new Map<string, number>([[mod.id, 0]]);
+  const queue: string[] = [mod.id];
+  const dependents: { id: string; path: string; depth: number }[] = [];
+  let truncated = false;
+
+  for (let i = 0; i < queue.length; i++) {
+    const current = queue[i];
+    if (!current) continue;
+    const depth = visited.get(current) ?? 0;
+    if (depth >= maxDepth) {
+      if ((incoming.get(current)?.size ?? 0) > 0) truncated = true;
+      continue;
+    }
+    for (const parent of incoming.get(current) ?? []) {
+      if (visited.has(parent)) continue;
+      visited.set(parent, depth + 1);
+      if (dependents.length >= limit) {
+        truncated = true;
+        break;
+      }
+      dependents.push({ id: parent, path: byId.get(parent)?.path ?? parent, depth: depth + 1 });
+      queue.push(parent);
+    }
+    if (dependents.length >= limit) break;
+  }
+
+  let reverseCallers: { symbols: string[]; truncated: boolean } | null = null;
+  if (isSymbol && analysis.functions.includes(target)) {
+    const trace = analysis.trace({ entry: target, direction: "reverse" });
+    const callerSymbols = [...new Set(trace.steps.map((s) => s.symbol))].filter(
+      (id) => id !== target,
+    );
+    reverseCallers = { symbols: callerSymbols, truncated: trace.truncated };
+  }
+
+  const report = diagnostics();
+  const impactedSet = new Set([mod.id, ...dependents.map((d) => d.id)]);
+  const affectedWorkflows = [
+    ...new Set(
+      report.profiles.filter((p) => impactedSet.has(p.module)).flatMap((p) => p.workflows),
+    ),
+  ];
+
+  return {
+    repository: index.repository,
+    revision: index.revision,
+    analyzer: index.analyzer,
+    evidence: index.evidence,
+    target: {
+      kind: isSymbol ? "symbol" : "module",
+      id: isSymbol ? target : mod.id,
+      path: mod.path,
+    },
+    directImporters: dependents.filter((d) => d.depth === 1).map((d) => d.path),
+    transitiveDependents: dependents,
+    truncated,
+    reverseCallers,
+    affectedWorkflows,
+  };
+}
+
+function rpcResult(id: string | number | null, result: unknown) {
+  return JSON.stringify({ jsonrpc: "2.0", id, result });
+}
+
+function rpcError(id: string | number | null, code: number, message: string) {
+  return JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } });
+}
+
+export function createMcpHandler(
+  load: () => { analysis: Analysis; diagnostics: () => Diagnostics },
+) {
+  return function handleMessage(raw: string): string | null {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return rpcError(null, -32700, "Parse error");
+    }
+    if (!isRecord(parsed) || parsed["jsonrpc"] !== "2.0" || typeof parsed["method"] !== "string") {
+      return rpcError(null, -32600, "Invalid Request");
+    }
+    const request: JsonRpcRequest = {
+      jsonrpc: "2.0",
+      method: parsed["method"],
+      ...("id" in parsed &&
+      (typeof parsed["id"] === "string" ||
+        typeof parsed["id"] === "number" ||
+        parsed["id"] === null)
+        ? { id: parsed["id"] }
+        : {}),
+      ...("params" in parsed ? { params: parsed["params"] } : {}),
+    };
+    const isNotification = !("id" in parsed);
+    const id = request.id ?? null;
+
+    if (
+      request.method === "notifications/initialized" ||
+      request.method === "notifications/cancelled"
+    ) {
+      return null;
+    }
+    if (request.method === "initialize") {
+      const requested = isRecord(request.params) ? request.params["protocolVersion"] : undefined;
+      const protocolVersion =
+        typeof requested === "string" && protocolVersions.has(requested) ? requested : "2025-03-26";
+      return rpcResult(id, {
+        protocolVersion,
+        capabilities: { tools: {} },
+        serverInfo: { name: "codemap", version: "0.1.0" },
+      });
+    }
+    if (request.method === "ping") {
+      return isNotification ? null : rpcResult(id, {});
+    }
+    if (request.method === "tools/list") {
+      return rpcResult(id, { tools: mcpTools });
+    }
+    if (request.method === "tools/call") {
+      if (!isRecord(request.params) || typeof request.params["name"] !== "string") {
+        return rpcError(id, -32602, "Expected tool name.");
+      }
+      const name = request.params["name"];
+      const args = request.params["arguments"] ?? {};
+      if (!isRecord(args)) {
+        return rpcError(id, -32602, "Expected tool arguments to be an object.");
+      }
+      try {
+        const { analysis, diagnostics } = load();
+        let data: unknown;
+        switch (name) {
+          case "codemap_overview":
+            data = handleOverview(analysis, args);
+            break;
+          case "codemap_search":
+            data = handleSearch(analysis, args);
+            break;
+          case "codemap_inspect_module":
+            data = handleInspectModule(analysis, diagnostics, args);
+            break;
+          case "codemap_trace":
+            data = handleTrace(analysis, args);
+            break;
+          case "codemap_diagnostics":
+            data = handleDiagnostics(analysis, diagnostics, args);
+            break;
+          case "codemap_impact":
+            data = handleImpact(analysis, diagnostics, args);
+            break;
+          default:
+            return rpcError(id, -32602, `Unknown tool: ${name}`);
+        }
+        return rpcResult(id, {
+          content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
+          structuredContent: data,
+        });
+      } catch (error) {
+        const text =
+          error instanceof AnalysisInputError
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : "Tool execution failed.";
+        return rpcResult(id, { content: [{ type: "text", text }], isError: true });
+      }
+    }
+    return isNotification ? null : rpcError(id, -32601, `Method not found: ${request.method}`);
+  };
+}

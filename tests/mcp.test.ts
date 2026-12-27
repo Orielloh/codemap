@@ -1,0 +1,225 @@
+import { strict as assert } from "node:assert";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+
+const mcpEntry = resolve("apps/cli/dist/mcp.js");
+
+function runMcpSession(cwd: string, messages: readonly unknown[], args: string[] = ["fixture"]) {
+  return new Promise<{ responses: Record<string, unknown>[]; stderr: string; code: number | null }>(
+    (resolvePromise, rejectPromise) => {
+      const child = spawn(process.execPath, [mcpEntry, ...args], {
+        cwd,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        stdout += chunk;
+      });
+      child.stderr.on("data", (chunk: string) => {
+        stderr += chunk;
+      });
+      child.on("error", rejectPromise);
+      child.on("close", (code) => {
+        const lines = stdout
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean);
+        const responses = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+        resolvePromise({ responses, stderr, code });
+      });
+      for (const message of messages) {
+        child.stdin.write(
+          typeof message === "string" ? `${message}\n` : `${JSON.stringify(message)}\n`,
+        );
+      }
+      child.stdin.end();
+    },
+  );
+}
+
+test("MCP server handles lifecycle, read-only architectural tools, impact, and errors cleanly", async () => {
+  const root = mkdtempSync(join(tmpdir(), "codemap-mcp-"));
+  try {
+    writeFileSync(
+      join(root, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2023",
+          module: "NodeNext",
+          moduleResolution: "NodeNext",
+          strict: true,
+        },
+        include: ["*.ts"],
+      }),
+    );
+    writeFileSync(
+      join(root, "codemap.json"),
+      JSON.stringify({
+        version: 1,
+        boundaries: [
+          { from: "pricing.ts", to: "checkout.ts", level: "required", reason: "No upward import." },
+        ],
+        workflows: [{ name: "Checkout", file: "checkout.ts", symbol: "checkout" }],
+        roles: [{ file: "checkout.ts", kind: "external", reason: "Entry point." }],
+      }),
+    );
+    writeFileSync(
+      join(root, "pricing.ts"),
+      `export function price(units: number) { return units > 5 ? units * 8 : units * 10; }\n`,
+    );
+    writeFileSync(
+      join(root, "checkout.ts"),
+      `import { price } from "./pricing.js";\nexport function checkout(units: number) { return price(units); }\n`,
+    );
+
+    const { responses, stderr, code } = await runMcpSession(root, [
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-03-26", clientInfo: { name: "test", version: "1.0" } },
+      },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      { jsonrpc: "2.0", id: 2, method: "ping" },
+      { jsonrpc: "2.0", id: 3, method: "tools/list" },
+      {
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: { name: "codemap_overview", arguments: {} },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 5,
+        method: "tools/call",
+        params: { name: "codemap_search", arguments: { query: "price", kind: "symbol" } },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 6,
+        method: "tools/call",
+        params: { name: "codemap_inspect_module", arguments: { module: "checkout.ts" } },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: { name: "codemap_trace", arguments: { file: "checkout.ts", symbol: "checkout" } },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 8,
+        method: "tools/call",
+        params: { name: "codemap_diagnostics", arguments: {} },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 9,
+        method: "tools/call",
+        params: {
+          name: "codemap_impact",
+          arguments: { target: "module:fixture/pricing.ts#price" },
+        },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 10,
+        method: "tools/call",
+        params: { name: "codemap_inspect_module", arguments: { module: "missing.ts" } },
+      },
+      { jsonrpc: "2.0", id: 11, method: "unknown/method" },
+      "{not-json",
+    ]);
+
+    assert.equal(code, 0, stderr);
+    assert.equal(stderr, "");
+    assert.equal(responses.length, 12);
+
+    const byId = new Map(responses.map((r) => [r["id"], r]));
+    function resultOf(id: number): Record<string, unknown> {
+      const response = byId.get(id);
+      assert.ok(response && typeof response["result"] === "object" && response["result"] !== null);
+      return response["result"] as Record<string, unknown>;
+    }
+    function structuredOf<T>(id: number): T {
+      const result = resultOf(id);
+      assert.ok(
+        typeof result["structuredContent"] === "object" && result["structuredContent"] !== null,
+      );
+      return result["structuredContent"] as T;
+    }
+
+    assert.equal(resultOf(1)["protocolVersion"], "2025-03-26");
+
+    const toolsList = resultOf(3)["tools"] as { name: string }[];
+    assert.deepEqual(
+      toolsList.map((t) => t.name),
+      [
+        "codemap_overview",
+        "codemap_search",
+        "codemap_inspect_module",
+        "codemap_trace",
+        "codemap_diagnostics",
+        "codemap_impact",
+      ],
+    );
+
+    const overview = structuredOf<{ counts: { modules: number } }>(4);
+    assert.equal(overview.counts.modules, 2);
+
+    const search = structuredOf<{ matches: { id: string }[] }>(5);
+    assert.equal(search.matches[0]?.id, "module:fixture/pricing.ts#price");
+
+    const inspect = structuredOf<{
+      outgoing: { target: string }[];
+      profile: { workflows: string[] };
+    }>(6);
+    assert.equal(inspect.outgoing[0]?.target, "pricing.ts");
+    assert.deepEqual(inspect.profile.workflows, ["Checkout"]);
+
+    const trace = structuredOf<{ callEdges: { from: string; to: string; sites: number }[] }>(7);
+    assert.deepEqual(trace.callEdges, [
+      {
+        from: "module:fixture/checkout.ts#checkout",
+        to: "module:fixture/pricing.ts#price",
+        sites: 1,
+      },
+    ]);
+
+    const diag = structuredOf<{
+      summary: { matchedFindings: number };
+      boundaries: { matches: number }[];
+      findings: { rule: string }[];
+    }>(8);
+    assert.equal(diag.summary.matchedFindings, 1);
+    assert.equal(diag.findings[0]?.rule, "wrapper");
+    assert.equal(diag.boundaries[0]?.matches, 0);
+
+    const impact = structuredOf<{
+      directImporters: string[];
+      reverseCallers: { symbols: string[] };
+      affectedWorkflows: string[];
+    }>(9);
+    assert.deepEqual(impact.directImporters, ["checkout.ts"]);
+    assert.deepEqual(impact.reverseCallers.symbols, ["module:fixture/checkout.ts#checkout"]);
+    assert.deepEqual(impact.affectedWorkflows, ["Checkout"]);
+
+    assert.equal(resultOf(10)["isError"], true);
+
+    const methodNotFound = byId.get(11)?.["error"] as { code: number } | undefined;
+    assert.equal(methodNotFound?.code, -32601);
+
+    const parseError = responses.find((r) => r["id"] === null)?.["error"] as
+      | { code: number }
+      | undefined;
+    assert.equal(parseError?.code, -32700);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

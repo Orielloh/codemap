@@ -257,7 +257,7 @@ get("lens").onchange = (e) => {
   }
 };
 get("collapse").onclick = () => {
-  const folders = document.querySelectorAll("details");
+  const folders = get("tree").querySelectorAll("details");
   const expand = ![...folders].some((f) => f.open);
   for (const folder of folders) folder.open = expand;
   get("collapse").title = expand ? "Collapse all" : "Expand all";
@@ -355,12 +355,33 @@ get("help").onclick = () => {
 if (query instanceof HTMLInputElement) {
   query.oninput = search;
   query.onkeydown = (e) => {
-    const first = document.querySelector<HTMLButtonElement>("#results button");
+    const items = [...document.querySelectorAll<HTMLButtonElement>("#results button")];
     if (e.key === "Enter") {
       e.preventDefault();
-      first?.click();
+      items[0]?.click();
     }
-    if (e.key === "ArrowDown") first?.focus();
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[0]?.focus();
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items.at(-1)?.focus();
+    }
+  };
+  get("results").onkeydown = (e) => {
+    const items = [...document.querySelectorAll<HTMLButtonElement>("#results button")];
+    const current =
+      document.activeElement instanceof HTMLButtonElement
+        ? items.indexOf(document.activeElement)
+        : -1;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      (items[current + 1] ?? query).focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      (current <= 0 ? query : items[current - 1])?.focus();
+    }
   };
 }
 for (const d of document.querySelectorAll("dialog"))
@@ -404,6 +425,9 @@ async function update(force = false) {
     const index = await load(graph?.index.revision ?? "", force, request.signal);
     if (index) {
       const initial = !graph;
+      const wasHealth = health.active();
+      const priorTrace = investigation.active() ? investigation.current() : undefined;
+      const priorInspected = !wasHealth && !priorTrace ? panel.current() : undefined;
       lookup?.abort();
       entries = undefined;
       investigation.close();
@@ -430,6 +454,23 @@ async function update(force = false) {
       tree(graph);
       if (palette instanceof HTMLDialogElement && palette.open) search();
       render(initial);
+      if (wasHealth) {
+        void health.open(graph);
+      } else if (priorTrace && graph.symbols.has(priorTrace.entry)) {
+        void investigation.start(graph, {
+          entry: priorTrace.entry,
+          direction: priorTrace.direction,
+        });
+      } else if (priorInspected) {
+        const file = graph.files.get(priorInspected.file);
+        if (file) {
+          const symbol =
+            priorInspected.symbol && graph.symbols.has(priorInspected.symbol)
+              ? priorInspected.symbol
+              : undefined;
+          panel.inspect(graph, file, symbol);
+        }
+      }
     }
     message.hidden = !!graph?.files.size;
     message.textContent = "No indexed modules.";

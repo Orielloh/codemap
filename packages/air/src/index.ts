@@ -46,7 +46,13 @@ export {
   proposalBase,
   type Version,
 } from "./proposal.js";
-export { compareExecutions, cpuCostUsd, failureImpact, timeline } from "./timeline.js";
+export {
+  compareExecutions,
+  cpuCostUsd,
+  failureImpact,
+  type Invocation,
+  timeline,
+} from "./timeline.js";
 export {
   type Direction,
   type FunctionTrace,
