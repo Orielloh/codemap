@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -121,4 +121,51 @@ test("canvas publishes complete revisions and serves only their indexed source",
   assert.equal((await get(featureMapPath)).status, 409);
   assert.equal((await get(diagnostics)).status, 409);
   assert.equal((await get(path + "forward")).status, 409);
+
+  // Workspace API: inspect active workspace, reject unsafe GitHub URLs, and switch to a zero-config JS repo.
+  const wsRes = await get("workspaces");
+  assert.equal(wsRes.status, 200);
+  const wsJson = (await wsRes.json()) as { active: { name: string } };
+  assert.equal(wsJson.active.name, "example");
+  const badUrlRes = await fetch(url + "workspaces/open", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Sec-Fetch-Site": "same-origin",
+      "X-CodeMap": "canvas",
+    },
+    body: JSON.stringify({ target: "https://user:pass@github.com/org/repo" }),
+    signal: t.signal,
+  });
+  assert.equal(badUrlRes.status, 422);
+
+  const jsRoot = mkdtempSync(join(tmpdir(), "codemap-jsrepo-"));
+  t.after(() => rmSync(jsRoot, { recursive: true, force: true }));
+  mkdirSync(join(jsRoot, "src", "routes"), { recursive: true });
+  writeFileSync(
+    join(jsRoot, "package.json"),
+    JSON.stringify({ name: "plain-js-api", dependencies: { express: "^5.0.0" } }),
+  );
+  writeFileSync(join(jsRoot, "src", "util.js"), "export const sum = (a, b) => a + b;");
+  writeFileSync(
+    join(jsRoot, "src", "routes", "orders.routes.js"),
+    "import { sum } from '../util.js'; export const total = () => sum(1, 2);",
+  );
+  const switchRes = await fetch(url + "workspaces/open", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Sec-Fetch-Site": "same-origin",
+      "X-CodeMap": "canvas",
+    },
+    body: JSON.stringify({ target: jsRoot }),
+    signal: t.signal,
+  });
+  assert.equal(switchRes.status, 200);
+  const switched = (await switchRes.json()) as {
+    frameworks: { id: string }[];
+  };
+  assert.ok(switched.frameworks.some((f) => f.id === "express"));
+  const jsIndex = (await (await get("index")).json()) as { modules: { path: string }[] };
+  assert.equal(jsIndex.modules.length, 2);
 });

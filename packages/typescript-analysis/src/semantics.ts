@@ -4,6 +4,7 @@ import {
   buildFeatureEvolution,
   buildFeatureMap,
   buildLogicDiagram,
+  detectFrameworks,
   diagnose,
   discoverPlatformFeatures,
   type ProjectIndex,
@@ -23,9 +24,11 @@ export function semanticQueries(
   index: ProjectIndex,
   { ids, resolve, checker }: ReturnType<typeof indexModules>,
   policyText: string | undefined,
+  packageDeps: readonly string[] = [],
 ) {
   const { repository, revision, analyzer } = index;
   const context = { repository, revision, analyzer };
+  const frameworkContext = detectFrameworks(index, packageDeps);
   const bodies = new Map<string, Body>();
   const ambiguous = new Set<string>();
   for (const [node, id] of ids) {
@@ -185,15 +188,15 @@ export function semanticQueries(
     };
   }
   function intent(signal?: AbortSignal) {
-    return analyzeArchitectureIntent(index, diagnostics(signal));
+    return analyzeArchitectureIntent(index, diagnostics(signal), frameworkContext);
   }
   function folders(signal?: AbortSignal) {
     return analyzeFolderBoundaries(index, intent(signal));
   }
   function featureCatalog(signal?: AbortSignal) {
     const report = diagnostics(signal);
-    const arch = analyzeArchitectureIntent(index, report);
-    const features = discoverPlatformFeatures(index, arch, report);
+    const arch = analyzeArchitectureIntent(index, report, frameworkContext);
+    const features = discoverPlatformFeatures(index, arch, report, frameworkContext);
     return { repository, revision, analyzer, intent: arch, features };
   }
   function featureEvolution(
@@ -206,7 +209,7 @@ export function semanticQueries(
     signal?: AbortSignal,
   ) {
     const report = diagnostics(signal);
-    const arch = analyzeArchitectureIntent(index, report);
+    const arch = analyzeArchitectureIntent(index, report, frameworkContext);
     const byId = new Map(index.modules.map((m) => [m.id, m]));
     let rootModuleId = options.moduleId;
     let title = options.title;
@@ -220,7 +223,7 @@ export function semanticQueries(
     if (!rootModuleId && options.query) {
       const term = options.query.trim().toLowerCase();
       if (!term) throw new AnalysisInputError("Provide a feature query or module ID.");
-      const catalog = discoverPlatformFeatures(index, arch, report);
+      const catalog = discoverPlatformFeatures(index, arch, report, frameworkContext);
       const exactTitle = catalog.find((f) => f.title.toLowerCase() === term);
       const titleHit =
         exactTitle ??
@@ -296,6 +299,7 @@ export function semanticQueries(
   }
   return {
     functions: [...bodies.keys()],
+    frameworks: frameworkContext.frameworks,
     trace,
     diagnostics,
     fileLogic,

@@ -28,8 +28,12 @@ export function isTypeScriptSource(path: string): boolean {
   return /\.(?:[cm]?ts|tsx)$/.test(path);
 }
 
+export function isJavaScriptSource(path: string): boolean {
+  return /\.(?:[cm]?js|jsx)$/.test(path) && !/\.min\.[cm]?js$/i.test(path);
+}
+
 export function isProjectConfig(path: string): boolean {
-  return /^(?:tsconfig(?:\.[\w.-]+)?|[\w.-]+\.tsconfig)\.json$/.test(posix.basename(path));
+  return /^(?:[tj]sconfig(?:\.[\w.-]+)?|[\w.-]+\.tsconfig)\.json$/.test(posix.basename(path));
 }
 
 export function isProjectInput(path: string): boolean {

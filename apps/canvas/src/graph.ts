@@ -62,7 +62,15 @@ export function graphOf(index: ProjectIndex) {
   const incoming = new Map<string, Link[]>();
   for (const file of files.values()) {
     const directory = file.config.slice(0, Math.max(0, file.config.lastIndexOf("/")));
-    const key = directory || (file.path.includes("/") ? file.path.split("/")[0] : undefined) || ".";
+    const segments = file.path.split("/");
+    const fallbackGroup =
+      segments.length >= 3 &&
+      /^(src|app|lib|server|client|web|api|packages|apps)$/i.test(segments[0] ?? "")
+        ? `${segments[0]}/${segments[1]}`
+        : segments.length >= 2
+          ? segments[0]
+          : ".";
+    const key = directory || fallbackGroup || ".";
     let group = groups.get(key);
     if (!group) {
       group = { key, name: key === "." ? index.repository : basename(key), files: [] };
@@ -126,13 +134,14 @@ export const width = 256;
 export const portraitWidth = 96;
 export const maxRows = 5;
 
-function height(node: Node) {
+function height(node: Node, rowCap = maxRows) {
   const count = node.file ? node.file.symbols.length : node.group.files.length;
-  return 118 + 30 * Math.max(1, Math.min(maxRows, count));
+  return 118 + 30 * Math.max(1, Math.min(rowCap, count));
 }
 
 // Work only on the bounded visible graph. A cycle stays in a shared column.
 export function layout({ nodes, bundles }: Projection, vertical = false) {
+  const rowCap = !nodes[0]?.file && nodes.length > 10 ? 2 : maxRows;
   const ranks = new Map<string, number>();
   for (let rank = 0; rank < 4; rank++) {
     const ready = nodes.filter(
@@ -156,10 +165,10 @@ export function layout({ nodes, bundles }: Projection, vertical = false) {
     );
   let column = 0;
   for (const items of columns) {
-    items.sort((a, b) => reach(a) - reach(b) || height(b) - height(a));
+    items.sort((a, b) => reach(a) - reach(b) || height(b, rowCap) - height(a, rowCap));
     for (let i = 0; i < items.length; i += 4) {
       const stack = items.slice(i, i + 4);
-      const size = (node: Node) => (vertical ? 158 : height(node));
+      const size = (node: Node) => (vertical ? 158 : height(node, rowCap));
       const gap = vertical ? 16 : stack.length === 2 ? 86 : 42;
       let y = -(stack.reduce((h, n) => h + size(n), 0) + gap * (stack.length - 1)) / 2;
       for (const node of stack) {
@@ -348,17 +357,18 @@ export function layoutWithFolders(
       );
     const boxes = new Map<string, Box>();
     let column = 0;
+    const rowCap = nodes.length > 10 ? 2 : maxRows;
     for (const items of columns) {
       if (!items?.length) continue;
       items.sort(
         (a, b) =>
           (folderOfNode(a) ?? "~").localeCompare(folderOfNode(b) ?? "~") ||
           reach(a) - reach(b) ||
-          height(b) - height(a),
+          height(b, rowCap) - height(a, rowCap),
       );
       for (let i = 0; i < items.length; i += 4) {
         const stack = items.slice(i, i + 4);
-        const size = (node: Node) => (vertical ? 158 : height(node));
+        const size = (node: Node) => (vertical ? 158 : height(node, rowCap));
         const baseGap = vertical ? 16 : stack.length === 2 ? 86 : 42;
         const gaps: number[] = [];
         for (let k = 0; k < stack.length - 1; k++) {

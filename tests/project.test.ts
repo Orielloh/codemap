@@ -202,3 +202,32 @@ test("conflicting package names, config cycles and ambiguous paths fail explicit
     assert.throws(() => project.index(new Map(fixture()).set(path, "")), /project path/);
   }
 });
+
+test("allowJs indexes plain JavaScript and JSX modules and detects package.json frameworks", () => {
+  const project = new TypeScriptProject("jsapp");
+  const files = new Map([
+    [
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: { allowJs: true, jsx: "preserve", moduleResolution: "bundler" },
+        include: ["src/**/*"],
+      }),
+    ],
+    [
+      "package.json",
+      JSON.stringify({ name: "jsapp", dependencies: { react: "^19.0.0", express: "^5.0.0" } }),
+    ],
+    ["src/hooks/usePrice.js", "export function usePrice(n) { return n * 2; }"],
+    [
+      "src/pages/Shop.jsx",
+      "import { usePrice } from '../hooks/usePrice.js'; export function Shop() { return usePrice(5); }",
+    ],
+  ]);
+  const analysis = project.analyze(files);
+  assert.equal(analysis.index.modules.length, 2);
+  const shop = analysis.index.modules.find((m) => m.path === "src/pages/Shop.jsx");
+  assert.equal(shop?.dependencies[0]?.target, "module:jsapp/src/hooks/usePrice.js");
+  assert.ok(analysis.frameworks.some((f) => f.id === "react"));
+  assert.ok(analysis.frameworks.some((f) => f.id === "express"));
+  assert.ok(analysis.featureCatalog().features.some((f) => f.title === "Shop View"));
+});

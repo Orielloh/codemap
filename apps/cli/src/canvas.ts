@@ -1,16 +1,33 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { join } from "node:path";
 import {
   AnalysisInputError,
   diffArchitectures,
   TypeScriptProject,
 } from "@codemap/typescript-analysis";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
-import { projectPaths, readProject } from "./read-selection.js";
+import { projectPaths } from "./read-selection.js";
+import {
+  loadRecentWorkspaces,
+  readWorkspaceProject,
+  resolveInitialWorkspace,
+  resolveWorkspaceTarget,
+  saveRecentWorkspace,
+  type WorkspaceEntry,
+  workspaceIncludesJs,
+} from "./workspaces.js";
 
-const [repository = "codemap", config] = process.argv.slice(2);
-const project = new TypeScriptProject(repository, config);
+const [targetArg, configArg] = process.argv.slice(2);
+let activeWorkspace: WorkspaceEntry = resolveInitialWorkspace(targetArg, configArg);
+let recentWorkspaces: WorkspaceEntry[] = [
+  activeWorkspace,
+  ...loadRecentWorkspaces().filter(
+    (w) => w.rootDir.toLowerCase() !== activeWorkspace.rootDir.toLowerCase(),
+  ),
+].slice(0, 10);
+let project = new TypeScriptProject(activeWorkspace.name, activeWorkspace.config);
 const assets = new URL("../../canvas/", import.meta.url);
 const air = new URL("../../../packages/air/dist/", import.meta.url);
 const imports = JSON.stringify({ imports: { "@codemap/air": "/air/index.js" } });
@@ -19,6 +36,7 @@ const port = Number(process.env["CODEMAP_PORT"] ?? 4173);
 const host = "127.0.0.1";
 let current:
   | {
+      rootDir: string;
       stamp: string;
       revision: string;
       json: string;
@@ -31,15 +49,18 @@ let current:
   | undefined;
 
 function refresh(force: boolean) {
-  const paths = projectPaths().sort();
-  const hash = createHash("sha256");
+  const paths = projectPaths(activeWorkspace.rootDir, workspaceIncludesJs(activeWorkspace)).sort();
+  const hash = createHash("sha256").update(activeWorkspace.rootDir);
   for (const path of paths) {
-    const stat = lstatSync(path);
+    const stat = lstatSync(join(activeWorkspace.rootDir, path));
     hash.update(JSON.stringify([path, stat.size, stat.mtimeMs, stat.ctimeMs]));
   }
   const stamp = hash.digest("hex");
-  if (!force && current?.stamp === stamp) return current;
-  const files = readProject(paths);
+  if (!force && current?.rootDir === activeWorkspace.rootDir && current.stamp === stamp) {
+    return current;
+  }
+  const { files, config } = readWorkspaceProject(activeWorkspace);
+  project = new TypeScriptProject(activeWorkspace.name, config);
   const analysis = project.analyze(files);
   const { index } = analysis;
   const sources = new Map<string, string>();
@@ -49,6 +70,7 @@ function refresh(force: boolean) {
     sources.set(module.id, text);
   }
   current = {
+    rootDir: activeWorkspace.rootDir,
     stamp,
     revision: index.revision,
     json: JSON.stringify(index),
@@ -59,7 +81,35 @@ function refresh(force: boolean) {
   return current;
 }
 
+function readJsonBody(req: IncomingMessage, maxBytes = 4096): Promise<unknown> {
+  return new Promise((resolveBody, rejectBody) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        rejectBody(new AnalysisInputError("Request body exceeds 4 KiB."));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        resolveBody(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        rejectBody(new AnalysisInputError("Expected a valid JSON object."));
+      }
+    });
+    req.on("error", rejectBody);
+  });
+}
+
 const server = createServer((req, res) => {
+  void handleRequest(req, res);
+});
+
+async function handleRequest(req: IncomingMessage, res: ServerResponse) {
   function send(code: number, body: string, type = "text/plain") {
     res.writeHead(code, {
       "Content-Type": `${type}; charset=utf-8`,
@@ -71,11 +121,12 @@ const server = createServer((req, res) => {
     res.end(body);
   }
   const address = server.address();
+  const isPostWorkspace = req.method === "POST" && req.url === "/workspaces/open";
   if (
     !address ||
     typeof address === "string" ||
     req.headers.host !== `${host}:${address.port}` ||
-    req.method !== "GET"
+    (req.method !== "GET" && !isPostWorkspace)
   ) {
     return send(403, "Forbidden");
   }
@@ -111,6 +162,52 @@ const server = createServer((req, res) => {
     // A foreign site cannot send this non-simple header without a successful CORS preflight.
     if (req.headers["x-codemap"] !== "canvas" || req.headers["sec-fetch-site"] !== "same-origin")
       return send(403, "Forbidden");
+    if (path === "/workspaces") {
+      return send(
+        200,
+        JSON.stringify({
+          active: activeWorkspace,
+          recent: recentWorkspaces,
+          frameworks: current?.analysis.frameworks ?? [],
+        }),
+        "application/json",
+      );
+    }
+    if (path === "/workspaces/open" && req.method === "POST") {
+      const payload = await readJsonBody(req);
+      if (
+        !payload ||
+        typeof payload !== "object" ||
+        Array.isArray(payload) ||
+        typeof (payload as Record<string, unknown>)["target"] !== "string"
+      ) {
+        return send(400, "Expected { target: string }.");
+      }
+      const nextWs = resolveWorkspaceTarget(String((payload as Record<string, unknown>)["target"]));
+      const prevWs = activeWorkspace;
+      const prevCurrent = current;
+      let refreshed: NonNullable<typeof current>;
+      try {
+        activeWorkspace = nextWs;
+        current = undefined;
+        refreshed = refresh(true);
+        saveRecentWorkspace(prevWs);
+        recentWorkspaces = saveRecentWorkspace(nextWs);
+      } catch (err) {
+        activeWorkspace = prevWs;
+        current = prevCurrent;
+        throw err;
+      }
+      return send(
+        200,
+        JSON.stringify({
+          active: activeWorkspace,
+          recent: recentWorkspaces,
+          frameworks: refreshed.analysis.frameworks,
+        }),
+        "application/json",
+      );
+    }
     if (path === "/index") {
       const snapshot = refresh(url.searchParams.has("force"));
       if (snapshot.revision === url.searchParams.get("revision")) return send(204, "");
@@ -135,19 +232,26 @@ const server = createServer((req, res) => {
         return send(200, current.diagnostics, "application/json");
       }
       if (path === "/diff-refs") {
-        return send(200, JSON.stringify(listGitDiffRefs()), "application/json");
+        return send(
+          200,
+          JSON.stringify(listGitDiffRefs(activeWorkspace.rootDir)),
+          "application/json",
+        );
       }
       if (path === "/diff") {
         const requestedBase = url.searchParams.get("base");
-        const refsInfo = requestedBase ? undefined : listGitDiffRefs();
+        const refsInfo = requestedBase ? undefined : listGitDiffRefs(activeWorkspace.rootDir);
         const baseRef = requestedBase || refsInfo?.defaultBase;
         if (!baseRef) {
           return send(422, "No git history available to compare against.");
         }
         const cached = current.diffs.get(baseRef);
         if (cached) return send(200, cached, "application/json");
-        const snapshot = readGitProjectFiles(baseRef);
-        const baseProject = new TypeScriptProject(repository, config);
+        const snapshot = readGitProjectFiles(baseRef, activeWorkspace.rootDir);
+        const baseProject = new TypeScriptProject(
+          activeWorkspace.name,
+          current.analysis.index.config,
+        );
         const baseIndex = baseProject.index(snapshot.files);
         const diff = diffArchitectures(
           baseIndex,
@@ -221,7 +325,7 @@ const server = createServer((req, res) => {
     console.error("Canvas request failed", error instanceof Error ? error.name : "Unknown error");
     return send(500, "Unable to load the local project.");
   }
-});
+}
 server.listen(port, host, () => {
   const address = server.address();
   if (address && typeof address !== "string")

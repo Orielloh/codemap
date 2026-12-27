@@ -3,6 +3,7 @@ import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readSync } from
 import { join } from "node:path";
 import {
   AnalysisInputError,
+  isJavaScriptSource,
   isProjectInput,
   maxSourceBytes,
   projectLimits,
@@ -58,9 +59,9 @@ export function readSelection(
   return files;
 }
 
-const excluded = new Set(["node_modules", "dist", "build", "coverage"]);
+const excluded = new Set(["node_modules", "dist", "build", "coverage", "out", "storybook-static"]);
 
-export function projectPaths(root = "."): string[] {
+export function projectPaths(root = ".", includeJs = false): string[] {
   const paths: string[] = [];
   let entries = 0;
   function walk(directory: string, depth: number) {
@@ -75,7 +76,7 @@ export function projectPaths(root = "."): string[] {
         );
       if (item.isDirectory()) {
         walk(path, depth + 1);
-      } else if (isProjectInput(path)) {
+      } else if (isProjectInput(path) || (includeJs && isJavaScriptSource(path))) {
         if (paths.length >= projectLimits.files)
           throw new AnalysisInputError("Project file limit exceeded.");
         paths.push(path);

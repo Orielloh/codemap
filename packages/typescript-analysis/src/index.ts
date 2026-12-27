@@ -25,7 +25,7 @@ export {
   planImplementation,
   verifyImplementation,
 } from "./implementation.js";
-export { isPortableSegment, isProjectInput, projectLimits } from "./input.js";
+export { isJavaScriptSource, isPortableSegment, isProjectInput, projectLimits } from "./input.js";
 export { TypeScriptProject } from "./project.js";
 export { AnalysisInputError, maxSourceBytes, validateSelection };
 

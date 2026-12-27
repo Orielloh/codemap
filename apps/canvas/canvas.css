@@ -116,6 +116,41 @@
     gap: 7px;
     font-weight: 550;
     color: #394660;
+    padding: 5px 9px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+  }
+  #repository:hover {
+    background: #f3f6fb;
+    border-color: #d6dfec;
+    color: #162440;
+  }
+  #stack-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .stack-pill {
+    padding: 1.5px 7px;
+    border-radius: 99px;
+    font-size: 10.5px;
+    font-weight: 600;
+    background: #eef3fb;
+    color: #2952a3;
+    white-space: nowrap;
+  }
+  .stack-pill.kind-fullstack,
+  .stack-pill.kind-frontend {
+    background: #e7f6f1;
+    color: #097250;
+  }
+  .stack-pill.kind-backend {
+    background: #fef3dc;
+    color: #9e5008;
+  }
+  .stack-pill.kind-data {
+    background: #f3ecff;
+    color: #6b38b5;
   }
   :where(#repository) .icon,
   :where(header) button,
@@ -285,6 +320,13 @@
     letter-spacing: -0.4px;
     color: #2974cf;
     flex: none;
+  }
+  .ts.ext-js,
+  .ts.ext-jsx {
+    color: #b4690e;
+  }
+  .ts.ext-py {
+    color: #0b8062;
   }
   .label,
   #revision,
@@ -2666,6 +2708,118 @@
     height: 36px;
     padding: 8px;
   }
+  .repo-modal-body {
+    padding: 14px 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .repo-modal-hint {
+    margin: 0;
+    font-size: 13px;
+    color: #546681;
+  }
+  .repo-input-row {
+    display: flex;
+    gap: 8px;
+  }
+  #repo-target {
+    flex: 1;
+    min-width: 0;
+    height: 38px;
+    padding: 0 11px;
+    border: 1px solid #c8d3e4;
+    border-radius: 8px;
+    background: #f8fafd;
+    font: 13px var(--mono);
+  }
+  #repo-target:focus {
+    outline: 2px solid var(--blue);
+    outline-offset: -1px;
+    background: white;
+  }
+  #repo-open {
+    height: 38px;
+    padding: 0 14px;
+    background: var(--blue);
+    color: white;
+    font-weight: 600;
+    font-size: 13px;
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+  #repo-open:hover {
+    background: #1749c4;
+    color: white;
+  }
+  #repo-status {
+    font-size: 12px;
+    color: #4f617c;
+    min-height: 18px;
+    overflow-wrap: anywhere;
+  }
+  .repo-recent-head {
+    margin: 6px 0 4px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #637590;
+  }
+  .repo-recent-row {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 8px 10px;
+    margin-bottom: 4px;
+    border: 1px solid #e1e7f1;
+    border-radius: 8px;
+    background: #fafcff;
+  }
+  .repo-recent-row:hover {
+    border-color: #a9c2f4;
+    background: #f0f5ff;
+  }
+  .repo-recent-row.current {
+    border-color: #93b5f8;
+    background: #ebf2ff;
+  }
+  .repo-recent-top {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .repo-recent-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #192842;
+  }
+  .repo-source-pill {
+    padding: 1px 6px;
+    border-radius: 99px;
+    font-size: 10px;
+    font-weight: 600;
+    background: #e9eff8;
+    color: #465874;
+  }
+  .repo-source-pill.github {
+    background: #e4f7ef;
+    color: #097250;
+  }
+  .repo-active-tag {
+    margin-left: auto;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--blue);
+  }
+  .repo-recent-path {
+    font: 11.5px var(--mono);
+    color: #647690;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 @layer responsive {
   .vertical .node,
@@ -2742,7 +2896,7 @@
     #search kbd,
     #revision,
     .slash,
-    #repository,
+    #stack-pills,
     footer span:first-child {
       display: none;
     }

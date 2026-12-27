@@ -56,6 +56,13 @@ export {
   type PlacementCandidate,
 } from "./folders.js";
 export {
+  type DetectedFramework,
+  detectFrameworks,
+  type FrameworkContext,
+  type FrameworkId,
+  type FrameworkModuleHint,
+} from "./frameworks.js";
+export {
   type ArchitectureIntent,
   analyzeArchitectureIntent,
   type GroupIntent,

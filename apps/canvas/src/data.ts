@@ -1,6 +1,7 @@
 import type {
   ArchitectureDiff,
   ArchitectureIntent,
+  DetectedFramework,
   FeatureEvolution,
   FeatureMap,
   FunctionTrace,
@@ -583,5 +584,67 @@ export async function architectureDiffQuery(
   if (!validArchitectureDiff(value, model)) {
     throw new Error("Architectural diff does not match the current revision.");
   }
+  return value;
+}
+
+export interface WorkspaceEntry {
+  readonly rootDir: string;
+  readonly name: string;
+  readonly source: "local" | "github";
+  readonly displayTarget: string;
+}
+
+export interface WorkspaceState {
+  readonly active: WorkspaceEntry;
+  readonly recent: readonly WorkspaceEntry[];
+  readonly frameworks: readonly DetectedFramework[];
+}
+
+function validWorkspaceEntry(value: unknown): value is WorkspaceEntry {
+  return (
+    record(value) &&
+    typeof value["rootDir"] === "string" &&
+    typeof value["name"] === "string" &&
+    (value["source"] === "local" || value["source"] === "github") &&
+    typeof value["displayTarget"] === "string"
+  );
+}
+
+function validWorkspaceState(value: unknown): value is WorkspaceState {
+  return (
+    record(value) &&
+    validWorkspaceEntry(value["active"]) &&
+    Array.isArray(value["recent"]) &&
+    value["recent"].every(validWorkspaceEntry) &&
+    collection(
+      value["frameworks"],
+      (f) =>
+        typeof f["id"] === "string" &&
+        typeof f["label"] === "string" &&
+        typeof f["kind"] === "string",
+    )
+  );
+}
+
+export async function workspacesQuery(signal: AbortSignal): Promise<WorkspaceState> {
+  const response = await request("workspaces", {}, signal);
+  const value: unknown = await response.json();
+  if (!validWorkspaceState(value)) throw new Error("Invalid workspace metadata.");
+  return value;
+}
+
+export async function openWorkspace(target: string, signal: AbortSignal): Promise<WorkspaceState> {
+  const response = await fetch("/workspaces/open", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CodeMap": "canvas",
+    },
+    body: JSON.stringify({ target }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(65000)]),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  const value: unknown = await response.json();
+  if (!validWorkspaceState(value)) throw new Error("Invalid workspace response.");
   return value;
 }

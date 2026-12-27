@@ -1,4 +1,5 @@
 import type { Diagnostics } from "./diagnostics.js";
+import { type DetectedFramework, detectFrameworks, type FrameworkContext } from "./frameworks.js";
 import type { IndexedModule, ProjectIndex } from "./project.js";
 
 export type ModuleRole =
@@ -35,6 +36,7 @@ export interface GroupIntent {
 export interface ArchitectureIntent {
   readonly repository: string;
   readonly revision: string;
+  readonly frameworks: readonly DetectedFramework[];
   readonly modules: Readonly<Record<string, ModuleIntent>>;
   readonly groups: Readonly<Record<string, GroupIntent>>;
 }
@@ -70,7 +72,9 @@ const roleLabels: Record<ModuleRole, string> = {
 export function analyzeArchitectureIntent(
   index: ProjectIndex,
   report?: Diagnostics,
+  frameworks?: FrameworkContext,
 ): ArchitectureIntent {
+  const fw = frameworks ?? detectFrameworks(index);
   const byId = new Map(index.modules.map((m) => [m.id, m]));
   const groupOf = new Map<string, string>();
   const groupFiles = new Map<string, IndexedModule[]>();
@@ -209,8 +213,17 @@ export function analyzeArchitectureIntent(
         .map((cid) => basename(byId.get(cid)?.path ?? cid));
       const suffix = inSet.size > 2 ? ` +${inSet.size - 2} more` : "";
 
+      const fwHint = fw.moduleHints[file.id];
+      const baseRoleLabel = fwHint && role === "feature" ? fwHint.roleLabel : roleLabels[role];
       let intent: string;
-      if (role === "main-export") {
+      if (fwHint && role !== "main-export" && role !== "test" && role !== "benchmark") {
+        const feedsPart = inSet.size
+          ? ` → feeds ${consumerNames.join(", ")}${suffix}`
+          : outSet.size
+            ? ` combining ${plural(outSet.size, "module")}`
+            : "";
+        intent = `${fwHint.intentPrefix}${feedsPart}.`;
+      } else if (role === "main-export") {
         const sources = outSet.size ? ` from ${plural(outSet.size, "internal script")}` : "";
         const targets = extIn.size
           ? ` for ${plural(extIn.size, "external file")}`
@@ -245,7 +258,7 @@ export function analyzeArchitectureIntent(
         path: file.path,
         group: gKey,
         role,
-        roleLabel: roleLabels[role],
+        roleLabel: baseRoleLabel,
         importance,
         fanIn: inSet.size,
         fanOut: outSet.size,
@@ -323,6 +336,7 @@ export function analyzeArchitectureIntent(
   return {
     repository: index.repository,
     revision: index.revision,
+    frameworks: fw.frameworks,
     modules,
     groups,
   };

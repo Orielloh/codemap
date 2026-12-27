@@ -15,7 +15,7 @@
 <body>
 <header>
   <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#265cf5" d="M2 8 11 3l10 5 9-5v21l-9 5-10-5-9 5Z"/><path stroke="#fff" stroke-width="2" fill="none" d="M11 3v21m10-16v21M2 20l9-7 10 5 9-8"/></svg>CodeMap</div>
-  <span class="slash">/</span><div id="repository"><i data-icon="repo"></i><span id="repo">Repository</span></div>
+  <span class="slash">/</span><button type="button" id="repository" title="Open another local repository or public GitHub URL"><i data-icon="repo"></i><span id="repo">Repository</span><span id="stack-pills"></span><i data-icon="down"></i></button>
   <button type="button" id="search" aria-label="Search files, functions, or types"><i data-icon="search"></i><span>Search files, functions, or types</span><kbd>Ctrl K</kbd></button>
   <span id="status" role="status">Indexing</span>
   <nav class="header-modes" aria-label="Workspace modes">
@@ -134,6 +134,18 @@
   <form method="dialog"><div class="bar"><strong>Keyboard shortcuts</strong><button type="submit" aria-label="Close" data-icon="x"></button></div></form>
   <dl><dt>Search files or symbols</dt><dd>Ctrl K</dd><dt>Pan map</dt><dd>Arrow keys</dd><dt>Zoom</dt><dd>+ / −</dd><dt>Fit map</dt><dd>F</dd><dt>Move focused card</dt><dd>Shift + arrows</dd><dt>Close or go back</dt><dd>Esc</dd></dl>
   <p>Hover any card to see its connections. Click a folder header to zoom inside, or click any arrow to inspect its imports.</p>
+</dialog>
+<dialog id="repo-modal" aria-label="Open repository">
+  <form method="dialog"><div class="bar"><i data-icon="repo"></i><strong>Open repository</strong><button type="submit" aria-label="Close" data-icon="x"></button></div></form>
+  <div class="repo-modal-body">
+    <p class="repo-modal-hint">Map any local TypeScript/JavaScript folder or public GitHub repository URL.</p>
+    <div class="repo-input-row">
+      <input id="repo-target" type="text" placeholder="C:\path\to\project  or  https://github.com/owner/repo" aria-label="Repository folder path or GitHub URL">
+      <button type="button" id="repo-open">Open &amp; Map</button>
+    </div>
+    <div id="repo-status" role="status"></div>
+    <div id="repo-recent"></div>
+  </div>
 </dialog>
 <dialog id="sandbox" aria-label="Architecture draft"></dialog>
 </body>

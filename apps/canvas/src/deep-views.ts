@@ -1,6 +1,6 @@
 import type { IndexedModule, LogicNode, SourceRange } from "@codemap/air";
 import type { FileFunctionSummary, FileLogicData } from "./data.js";
-import { button, category, el, icon, svg } from "./dom.js";
+import { button, category, el, fileExtBadge, icon, svg } from "./dom.js";
 import { basename, type FlowDirection, type Graph } from "./graph.js";
 import { layoutLogicDiagram, layoutWorldRegions } from "./logic-layout.js";
 
@@ -155,7 +155,8 @@ export function renderWorldMap(
 
       const main = el("button", "world-file-btn");
       main.type = "button";
-      main.append(el("span", "ts", "TS"), el("span", "label", basename(file.path)));
+      const badge = fileExtBadge(file.path);
+      main.append(el("span", badge.cls, badge.label), el("span", "label", basename(file.path)));
       if (placement) {
         main.append(el("span", "misplaced-pill", "MOVE?"));
       } else if (modIntent?.role === "main-export") {

@@ -8,6 +8,7 @@ import {
   buildLogicDiagram,
   createSnapshot,
   type DependencyDeclaration,
+  detectFrameworks,
   diffArchitectures,
   discoverPlatformFeatures,
   type ProjectIndex,
@@ -662,4 +663,90 @@ test("diffArchitectures detects added/modified/removed modules, cross-folder edg
   );
   assert.equal(diff.modules.find((m) => m.status === "removed")?.path, "packages/core/src/old.ts");
   assert.ok(diff.impactedFeatures.some((f) => f.filePath === "apps/web/src/cart.ts"));
+});
+
+test("detectFrameworks classifies Next.js, React, and backend routes into semantic roles and platform features", () => {
+  const index: ProjectIndex = {
+    repository: "saas",
+    revision: "rev-fw",
+    analyzer: "test",
+    schemaVersion: 2,
+    scope: "typescript-project",
+    evidence: "static",
+    config: "tsconfig.json",
+    modules: [
+      {
+        id: "module:saas/src/hooks/useCart.ts",
+        path: "src/hooks/useCart.ts",
+        config: "tsconfig.json",
+        length: 60,
+        symbols: [
+          { id: "module:saas/src/hooks/useCart.ts#useCart", name: "useCart", declarations: [] },
+        ],
+        exports: [{ name: "useCart", target: "module:saas/src/hooks/useCart.ts#useCart" }],
+        references: [],
+        dependencies: [],
+      },
+      {
+        id: "module:saas/src/app/billing/page.tsx",
+        path: "src/app/billing/page.tsx",
+        config: "tsconfig.json",
+        length: 90,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [
+          {
+            id: "f1",
+            kind: "import",
+            typeOnly: false,
+            specifier: "../../hooks/useCart",
+            target: "module:saas/src/hooks/useCart.ts",
+            range: { start: 0, end: 25 },
+            bindings: [],
+          },
+        ],
+      },
+      {
+        id: "module:saas/src/app/api/checkout/route.ts",
+        path: "src/app/api/checkout/route.ts",
+        config: "tsconfig.json",
+        length: 90,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [],
+      },
+      {
+        id: "module:saas/src/controllers/auth.controller.ts",
+        path: "src/controllers/auth.controller.ts",
+        config: "tsconfig.json",
+        length: 70,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [],
+      },
+    ],
+  };
+
+  const fw = detectFrameworks(index, ["next", "react", "express"]);
+  assert.ok(fw.frameworks.some((f) => f.id === "nextjs"));
+  assert.ok(fw.frameworks.some((f) => f.id === "react"));
+  assert.ok(fw.frameworks.some((f) => f.id === "express"));
+
+  const intent = analyzeArchitectureIntent(index, undefined, fw);
+  assert.equal(intent.modules["module:saas/src/hooks/useCart.ts"]?.roleLabel, "React Hook");
+  assert.equal(intent.modules["module:saas/src/app/billing/page.tsx"]?.roleLabel, "Page");
+  assert.equal(intent.modules["module:saas/src/app/api/checkout/route.ts"]?.roleLabel, "API Route");
+  assert.equal(
+    intent.modules["module:saas/src/controllers/auth.controller.ts"]?.roleLabel,
+    "Controller",
+  );
+
+  const features = discoverPlatformFeatures(index, intent, undefined, fw);
+  const titles = features.map((f) => f.title);
+  assert.ok(titles.includes("Billing Page"));
+  assert.ok(titles.includes("Checkout API"));
+  assert.ok(titles.includes("Auth Controller"));
 });

@@ -1,4 +1,12 @@
-import { type FileLogicData, fileLogic, functions, load } from "./data.js";
+import {
+  type FileLogicData,
+  fileLogic,
+  functions,
+  load,
+  openWorkspace,
+  type WorkspaceState,
+  workspacesQuery,
+} from "./data.js";
 import { renderFileInternals, renderFunctionLogic, renderWorldMap } from "./deep-views.js";
 import { type DiveTarget, diagram } from "./diagram.js";
 import { diffPanel } from "./diff-view.js";
@@ -702,6 +710,114 @@ get("show").onclick = () => {
 const palette = document.querySelector("dialog#palette");
 const query = document.querySelector("input#query");
 const shortcuts = document.querySelector("dialog#shortcuts");
+const repoModal = document.querySelector("dialog#repo-modal");
+const repoTarget = document.querySelector("input#repo-target");
+const repoOpen = get("repo-open");
+const repoStatus = get("repo-status");
+const repoRecent = get("repo-recent");
+let workspaceState: WorkspaceState | undefined;
+let switchReq: AbortController | undefined;
+
+function renderStackPills(state?: WorkspaceState) {
+  const host = get("stack-pills");
+  host.replaceChildren();
+  const list = state?.frameworks.length ? state.frameworks : (graph?.intent.frameworks ?? []);
+  const shown = list.filter((f) => f.kind !== "language" || list.length <= 2).slice(0, 3);
+  for (const fw of shown) {
+    host.append(el("span", `stack-pill kind-${fw.kind}`, fw.label));
+  }
+}
+
+function renderRecentRepos(state: WorkspaceState) {
+  repoRecent.replaceChildren();
+  if (!state.recent.length) return;
+  repoRecent.append(el("h3", "repo-recent-head", "Recent repositories"));
+  for (const item of state.recent) {
+    const isCurrent = item.rootDir.toLowerCase() === state.active.rootDir.toLowerCase();
+    const row = el("button", `repo-recent-row${isCurrent ? " current" : ""}`);
+    row.type = "button";
+    const top = el("div", "repo-recent-top");
+    top.append(
+      el("span", "repo-recent-name", item.name),
+      el("span", `repo-source-pill ${item.source}`, item.source === "github" ? "GitHub" : "Local"),
+      ...(isCurrent ? [el("span", "repo-active-tag", "Active")] : []),
+    );
+    row.append(top, el("div", "repo-recent-path", item.displayTarget));
+    row.onclick = () => {
+      if (isCurrent) {
+        if (repoModal instanceof HTMLDialogElement) repoModal.close();
+        return;
+      }
+      void switchToTarget(item.rootDir);
+    };
+    repoRecent.append(row);
+  }
+}
+
+async function refreshWorkspaceMeta() {
+  try {
+    workspaceState = await workspacesQuery(new AbortController().signal);
+    renderStackPills(workspaceState);
+    if (repoModal instanceof HTMLDialogElement && repoModal.open) {
+      renderRecentRepos(workspaceState);
+    }
+  } catch {
+    renderStackPills();
+  }
+}
+
+async function switchToTarget(target: string) {
+  const trimmed = target.trim();
+  if (!trimmed) return;
+  switchReq?.abort();
+  const controller = new AbortController();
+  switchReq = controller;
+  repoOpen.setAttribute("disabled", "true");
+  repoStatus.textContent = /^https:\/\/github\.com\//i.test(trimmed)
+    ? "Cloning and indexing GitHub repository…"
+    : "Opening and indexing repository…";
+  try {
+    const next = await openWorkspace(trimmed, controller.signal);
+    if (controller.signal.aborted) return;
+    workspaceState = next;
+    renderRecentRepos(next);
+    renderStackPills(next);
+    repoStatus.textContent = `Opened ${next.active.name}.`;
+    if (repoModal instanceof HTMLDialogElement) repoModal.close();
+    depth = { level: "world" };
+    worldExpanded = false;
+    page = 0;
+    graph = undefined;
+    await update(true);
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    repoStatus.textContent =
+      error instanceof Error ? error.message : "Could not open that repository.";
+  } finally {
+    repoOpen.removeAttribute("disabled");
+  }
+}
+
+get("repository").onclick = () => {
+  if (!(repoModal instanceof HTMLDialogElement)) return;
+  repoStatus.textContent = workspaceState ? `Current: ${workspaceState.active.displayTarget}` : "";
+  if (repoTarget instanceof HTMLInputElement) repoTarget.value = "";
+  if (workspaceState) renderRecentRepos(workspaceState);
+  repoModal.showModal();
+  if (repoTarget instanceof HTMLInputElement) repoTarget.focus();
+  void refreshWorkspaceMeta();
+};
+repoOpen.onclick = () => {
+  if (repoTarget instanceof HTMLInputElement) void switchToTarget(repoTarget.value);
+};
+if (repoTarget instanceof HTMLInputElement) {
+  repoTarget.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void switchToTarget(repoTarget.value);
+    }
+  };
+}
 let tracing = false;
 let entries: Set<string> | undefined;
 let lookup: AbortController | undefined;
@@ -881,6 +997,8 @@ async function update(force = false) {
       graph = graphOf(index);
       void loadEntries(graph);
       get("repo").textContent = index.repository;
+      renderStackPills(workspaceState);
+      void refreshWorkspaceMeta();
       get("revision").textContent = "";
       get("revision").title = index.revision;
       const symbols = graph.symbols.size;

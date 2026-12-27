@@ -85,9 +85,18 @@ export function downloadJson(name: string, value: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function fileExtBadge(path: string): { readonly label: string; readonly cls: string } {
+  if (/\.tsx$/i.test(path)) return { label: "TSX", cls: "ts ext-tsx" };
+  if (/\.jsx$/i.test(path)) return { label: "JSX", cls: "ts ext-jsx" };
+  if (/\.[cm]?js$/i.test(path)) return { label: "JS", cls: "ts ext-js" };
+  if (/\.py$/i.test(path)) return { label: "PY", cls: "ts ext-py" };
+  return { label: "TS", cls: "ts" };
+}
+
 export function fileButton(label: string, action: () => void) {
   const b = button(label, action, "file");
-  b.prepend(el("span", "ts", "TS"));
+  const badge = fileExtBadge(label);
+  b.prepend(el("span", badge.cls, badge.label));
   return b;
 }
 

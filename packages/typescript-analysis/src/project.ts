@@ -5,6 +5,7 @@ import { assertionSites } from "./assertions.js";
 import { loadConfiguration, relativePath, root } from "./configuration.js";
 import {
   AnalysisInputError,
+  isJavaScriptSource,
   isProjectConfig,
   isProjectInput,
   isRelativePath,
@@ -26,7 +27,11 @@ function capture(input: ReadonlyMap<string, string>, config: string, signal?: Ab
   let bytes = 0;
   for (const path of [...input.keys()].sort()) {
     signal?.throwIfAborted();
-    if (!isProjectInput(path) || !isRelativePath(path) || seen.has(path.toLowerCase())) {
+    if (
+      (!isProjectInput(path) && !isJavaScriptSource(path)) ||
+      !isRelativePath(path) ||
+      seen.has(path.toLowerCase())
+    ) {
       throw new AnalysisInputError("Invalid or ambiguous project path.");
     }
     seen.add(path.toLowerCase());
@@ -40,6 +45,26 @@ function capture(input: ReadonlyMap<string, string>, config: string, signal?: Ab
     files.set(`${root}/${path}`, text);
   }
   return { files, revision: `sha256:${hash.digest("hex")}`, metadata: metadata.digest("hex") };
+}
+
+function collectPackageDeps(files: ReadonlyMap<string, string>): readonly string[] {
+  const deps = new Set<string>();
+  for (const [path, text] of files) {
+    if (!path.endsWith("/package.json")) continue;
+    try {
+      const parsed: unknown = JSON.parse(text.replace(/^\uFEFF/, ""));
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+      for (const field of ["dependencies", "devDependencies", "peerDependencies"] as const) {
+        const block = (parsed as Record<string, unknown>)[field];
+        if (block && typeof block === "object" && !Array.isArray(block)) {
+          for (const key of Object.keys(block)) deps.add(key);
+        }
+      }
+    } catch {
+      // Malformed non-workspace package.json is ignored for framework hints.
+    }
+  }
+  return [...deps].sort();
 }
 
 export class TypeScriptProject {
@@ -103,7 +128,12 @@ export class TypeScriptProject {
         if (!file) throw new AnalysisInputError("Missing assertion source.");
         return assertionSites(file, definitions.checker);
       },
-      ...semanticQueries(index, definitions, files.get(`${root}/codemap.json`)),
+      ...semanticQueries(
+        index,
+        definitions,
+        files.get(`${root}/codemap.json`),
+        collectPackageDeps(files),
+      ),
     };
   }
 }

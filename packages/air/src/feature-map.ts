@@ -1,5 +1,6 @@
 import type { Diagnostics } from "./diagnostics.js";
 import { directoryOf } from "./folders.js";
+import { detectFrameworks, type FrameworkContext } from "./frameworks.js";
 import { type ArchitectureIntent, groupKeyOf } from "./intent.js";
 import type { IndexedModule, ProjectIndex } from "./project.js";
 import type { FunctionTrace } from "./trace.js";
@@ -330,7 +331,9 @@ export function discoverPlatformFeatures(
   index: ProjectIndex,
   intent: ArchitectureIntent,
   report?: Diagnostics,
+  frameworks?: FrameworkContext,
 ): readonly PlatformFeature[] {
+  const fw = frameworks ?? detectFrameworks(index);
   const byId = new Map(index.modules.map((m) => [m.id, m]));
   const features: PlatformFeature[] = [];
   const seenKeys = new Set<string>();
@@ -391,11 +394,20 @@ export function discoverPlatformFeatures(
     });
   };
 
-  // 1. User-facing platform surfaces & app feature modules.
-  const surfaceCandidates: { mod: IndexedModule; priority: number }[] = [];
+  // 1. User-facing platform surfaces: framework-detected pages/routes/controllers + app entry points.
+  const surfaceCandidates: { mod: IndexedModule; priority: number; titleOverride?: string }[] = [];
   for (const mod of index.modules) {
     const info = intent.modules[mod.id];
     if (!info || info.role === "test" || info.role === "benchmark") continue;
+    const fwHint = fw.moduleHints[mod.id];
+    if (fwHint?.featureSurface) {
+      surfaceCandidates.push({
+        mod,
+        priority: 120 + info.fanOut * 2,
+        ...(fwHint.featureTitle ? { titleOverride: fwHint.featureTitle } : {}),
+      });
+      continue;
+    }
     const isApp = info.group.startsWith("apps/") || featurePathHint.test(mod.path);
     if (!isApp) continue;
     if (info.role === "entry-point") {
@@ -408,10 +420,10 @@ export function discoverPlatformFeatures(
     }
   }
   surfaceCandidates.sort((a, b) => b.priority - a.priority || a.mod.path.localeCompare(b.mod.path));
-  for (const { mod } of surfaceCandidates) {
+  for (const { mod, titleOverride } of surfaceCandidates) {
     const group = groupKeyOf(mod);
     const groupName = group === "." ? index.repository : basename(group);
-    pushFeature("surface", mod, humanFeatureTitle(mod, groupName));
+    pushFeature("surface", mod, titleOverride ?? humanFeatureTitle(mod, groupName));
   }
 
   // 2. Declared workflows (when .codemap/architecture.json defines explicit user journeys).

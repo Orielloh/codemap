@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import ts from "typescript";
-import { AnalysisInputError, isTypeScriptSource } from "./input.js";
+import { AnalysisInputError, isJavaScriptSource, isTypeScriptSource } from "./input.js";
 
 export const root = "/repo";
 export const relativePath = (file: string) => posix.relative(root, file);
@@ -97,8 +97,12 @@ export function loadConfiguration(files: ReadonlyMap<string, string>, entry: str
       packages.set(name, directory);
     }
     const config = { path, options: parsed.options };
+    const allowJs = Boolean(parsed.options.allowJs);
     for (const file of parsed.fileNames) {
-      if (!files.has(file) || !isTypeScriptSource(file)) {
+      if (
+        !files.has(file) ||
+        (!isTypeScriptSource(file) && !(allowJs && isJavaScriptSource(file)))
+      ) {
         throw new AnalysisInputError(`Missing or unsupported source: ${relativePath(file)}`);
       }
       // A solution-level include may also cover a more specific referenced project.

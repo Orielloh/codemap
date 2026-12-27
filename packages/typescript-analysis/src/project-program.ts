@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { type loadConfiguration, root } from "./configuration.js";
-import { AnalysisInputError, isTypeScriptSource } from "./input.js";
+import { AnalysisInputError, isJavaScriptSource, isTypeScriptSource } from "./input.js";
 import { staticDeclarations } from "./static-declarations.js";
 
 type Workspace = ReturnType<typeof loadConfiguration>;
@@ -75,7 +75,11 @@ export function buildProgram(
       );
       if (!resolvedModule) continue;
       const file = lookup.sourcePath(resolvedModule.resolvedFileName);
-      if (!files.has(file) || !isTypeScriptSource(file)) continue;
+      if (
+        !files.has(file) ||
+        (!isTypeScriptSource(file) && !(Boolean(options.allowJs) && isJavaScriptSource(file)))
+      )
+        continue;
       resolutions.set(literal, {
         ...resolvedModule,
         resolvedFileName: file,

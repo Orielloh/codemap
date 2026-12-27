@@ -447,7 +447,8 @@ export function diagram(actions: Actions) {
       }
       section.append(meta);
     }
-    const limit = items.length > maxRows ? maxRows - 1 : maxRows;
+    const rowCap = !file && graph.nodes.length > 10 ? 2 : maxRows;
+    const limit = items.length > rowCap ? rowCap - 1 : rowCap;
     for (const item of items.slice(0, limit)) {
       const row =
         "path" in item
