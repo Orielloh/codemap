@@ -31,6 +31,16 @@ export type DiveTarget = {
   readonly id: string;
 };
 
+export interface DiffOverlay {
+  readonly addedModules: ReadonlySet<string>;
+  readonly modifiedModules: ReadonlySet<string>;
+  readonly addedGroups: ReadonlySet<string>;
+  readonly modifiedGroups: ReadonlySet<string>;
+  readonly addedEdges: ReadonlySet<string>;
+  readonly crossFolderAddedEdges: ReadonlySet<string>;
+  readonly focusedKey?: string;
+}
+
 interface Actions {
   open: (node: Node) => void;
   inspect: (file: string, symbol?: string) => void;
@@ -53,6 +63,7 @@ export function diagram(actions: Actions) {
   let paths: ReturnType<typeof routes<Bundle | CallEdge>> = [];
   let selection: TraceSelection | undefined;
   let review: Review | undefined;
+  let diff: DiffOverlay | undefined;
   let boxes = new Map<string, Box>();
   let folderFrames: FolderFrame[] = [];
   let customBounds: DeepBounds | undefined;
@@ -207,7 +218,7 @@ export function diagram(actions: Actions) {
   }
   let hovered: string | undefined;
   function updateHover(key?: string) {
-    if (selection || review) key = undefined;
+    if (selection || review || diff) key = undefined;
     if (hovered === key) return;
     hovered = key;
     const neighbors = new Set<string>();
@@ -275,6 +286,10 @@ export function diagram(actions: Actions) {
         : flowDirection === "provides"
           ? `${fromName} supplies ${count} ${count === 1 ? "link" : "links"} → ${toName}${boundarySuffix}`
           : `${fromName} imports ${count} ${count === 1 ? "link" : "links"} from ${toName}${boundarySuffix}`;
+      const diffEdgeKey = `${bundle.from}\0${bundle.to}`;
+      const diffAddedEdge = !calls && !!diff?.addedEdges.has(diffEdgeKey);
+      const diffCrossEdge = !calls && !!diff?.crossFolderAddedEdges.has(diffEdgeKey);
+      const diffDimEdge = !calls && !!diff && !diffAddedEdge;
       const g = svg("g", {
         class: calls
           ? "wire call" +
@@ -283,9 +298,15 @@ export function diagram(actions: Actions) {
             (calls.active ? " current" : "")
           : review
             ? "wire evidence"
-            : crossFolder
-              ? "wire cross-folder"
-              : "wire",
+            : diffCrossEdge
+              ? "wire diff-edge-cross"
+              : diffAddedEdge
+                ? "wire diff-edge-added"
+                : diffDimEdge
+                  ? "wire diff-edge-dim"
+                  : crossFolder
+                    ? "wire cross-folder"
+                    : "wire",
         tabindex: 0,
         role: "button",
         "data-from": bundle.from,
@@ -335,9 +356,17 @@ export function diagram(actions: Actions) {
     for (const item of world.querySelectorAll<HTMLElement>("[data-id],[data-key]")) {
       const id = item.dataset["id"] ?? item.dataset["key"] ?? "";
       const participants = overlay?.participants ?? review?.participants;
+      const isAdded = !!diff && (diff.addedModules.has(id) || diff.addedGroups.has(id));
+      const isModified =
+        !!diff && !isAdded && (diff.modifiedModules.has(id) || diff.modifiedGroups.has(id));
+      const isDiffUnchanged = !!diff && !isAdded && !isModified;
       item.classList.toggle("muted", !!participants && !participants.has(id));
       item.classList.toggle("diagnosed", review?.participants.has(id) ?? false);
       item.classList.toggle("runtime-failed", overlay?.failed.has(id) ?? false);
+      item.classList.toggle("diff-added", isAdded);
+      item.classList.toggle("diff-modified", isModified);
+      item.classList.toggle("diff-unchanged", isDiffUnchanged);
+      item.classList.toggle("diff-focus", !!diff?.focusedKey && id === diff.focusedKey);
       item.classList.toggle(
         "traced",
         !!selection &&
@@ -348,7 +377,7 @@ export function diagram(actions: Actions) {
     }
     world.querySelector(".wires")?.remove();
     world.prepend(layer);
-    if (selection || review) updateHover(undefined);
+    if (selection || review || diff) updateHover(undefined);
     else if (hovered) {
       const key = hovered;
       hovered = undefined;
@@ -731,6 +760,10 @@ export function diagram(actions: Actions) {
     panToBox,
     review(next: Review | undefined) {
       review = next;
+      if (!customBounds) drawEdges();
+    },
+    diffOverlay(next: DiffOverlay | undefined) {
+      diff = next;
       if (!customBounds) drawEdges();
     },
     highlight(next: TraceSelection | undefined) {

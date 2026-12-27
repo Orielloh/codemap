@@ -8,6 +8,7 @@ import {
   buildLogicDiagram,
   createSnapshot,
   type DependencyDeclaration,
+  diffArchitectures,
   discoverPlatformFeatures,
   type ProjectIndex,
   type Step,
@@ -539,4 +540,126 @@ test("discoverPlatformFeatures and buildFeatureEvolution trace cumulative import
     const toLayer = evo.modules.find((m) => m.moduleId === edge.to)?.layer ?? -1;
     assert.ok(fromLayer < toLayer, "Evolution edges must flow left to right");
   }
+});
+
+test("diffArchitectures detects added/modified/removed modules, cross-folder edges, and impacted features", () => {
+  const base: ProjectIndex = {
+    repository: "app",
+    revision: "rev-base",
+    analyzer: "test",
+    schemaVersion: 2,
+    scope: "typescript-project",
+    evidence: "static",
+    config: "tsconfig.json",
+    modules: [
+      {
+        id: "module:app/packages/core/src/math.ts",
+        path: "packages/core/src/math.ts",
+        config: "packages/core/tsconfig.json",
+        length: 40,
+        symbols: [
+          { id: "module:app/packages/core/src/math.ts#add", name: "add", declarations: [] },
+        ],
+        exports: [{ name: "add", target: "module:app/packages/core/src/math.ts#add" }],
+        references: [],
+        dependencies: [],
+      },
+      {
+        id: "module:app/packages/core/src/old.ts",
+        path: "packages/core/src/old.ts",
+        config: "packages/core/tsconfig.json",
+        length: 20,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [],
+      },
+      {
+        id: "module:app/apps/web/src/cart.ts",
+        path: "apps/web/src/cart.ts",
+        config: "apps/web/tsconfig.json",
+        length: 60,
+        symbols: [{ id: "module:app/apps/web/src/cart.ts#cart", name: "cart", declarations: [] }],
+        exports: [{ name: "cart", target: "module:app/apps/web/src/cart.ts#cart" }],
+        references: [],
+        dependencies: [
+          {
+            id: "d1",
+            kind: "import",
+            typeOnly: false,
+            specifier: "@app/core",
+            target: "module:app/packages/core/src/math.ts",
+            range: { start: 0, end: 15 },
+            bindings: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  const [mathMod, , cartMod] = base.modules;
+  assert.ok(mathMod && cartMod);
+  const current: ProjectIndex = {
+    ...base,
+    revision: "rev-cur",
+    modules: [
+      {
+        ...mathMod,
+        length: 75,
+        symbols: [
+          ...mathMod.symbols,
+          { id: "module:app/packages/core/src/math.ts#tax", name: "tax", declarations: [] },
+        ],
+        exports: [
+          ...mathMod.exports,
+          { name: "tax", target: "module:app/packages/core/src/math.ts#tax" },
+        ],
+      },
+      {
+        id: "module:app/packages/core/src/discount.ts",
+        path: "packages/core/src/discount.ts",
+        config: "packages/core/tsconfig.json",
+        length: 50,
+        symbols: [
+          {
+            id: "module:app/packages/core/src/discount.ts#coupon",
+            name: "coupon",
+            declarations: [],
+          },
+        ],
+        exports: [{ name: "coupon", target: "module:app/packages/core/src/discount.ts#coupon" }],
+        references: [],
+        dependencies: [],
+      },
+      {
+        ...cartMod,
+        dependencies: [
+          ...cartMod.dependencies,
+          {
+            id: "d2",
+            kind: "import",
+            typeOnly: false,
+            specifier: "@app/core/discount",
+            target: "module:app/packages/core/src/discount.ts",
+            range: { start: 16, end: 35 },
+            bindings: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  const diff = diffArchitectures(base, current, "HEAD~1", "Working tree");
+  assert.equal(diff.counts.modulesAdded, 1);
+  assert.equal(diff.counts.modulesModified, 2);
+  assert.equal(diff.counts.modulesRemoved, 1);
+  assert.equal(diff.counts.edgesAdded, 1);
+  assert.equal(diff.counts.newCrossFolderEdges, 1);
+  assert.equal(diff.counts.newCrossGroupEdges, 1);
+  assert.equal(
+    diff.modules.find((m) => m.status === "added")?.path,
+    "packages/core/src/discount.ts",
+  );
+  assert.equal(diff.modules.find((m) => m.status === "removed")?.path, "packages/core/src/old.ts");
+  assert.ok(diff.impactedFeatures.some((f) => f.filePath === "apps/web/src/cart.ts"));
 });

@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
 
-export type { ExecutionEvent } from "@codemap/air";
+export {
+  type ArchitectureDiff,
+  diffArchitectures,
+  type ExecutionEvent,
+} from "@codemap/air";
 export { prepareExecution } from "./execution.js";
 
 import {

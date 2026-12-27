@@ -38,6 +38,7 @@ const paths: Record<string, string> = {
   compass: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM16.2 7.8l-2.1 6.3-6.3 2.1 2.1-6.3z",
   play: "M6 4l14 8-14 8z",
   pause: "M6 4h4v16H6zM14 4h4v16h-4z",
+  diff: "M6 6a2 2 0 1 0 0 .01M6 18a2 2 0 1 0 0 .01M18 18a2 2 0 1 0 0 .01M6 8v8M18 16V9a3 3 0 0 0-3-3h-3m3-3-3 3 3 3",
   code: "M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
 };
 

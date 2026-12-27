@@ -1,4 +1,5 @@
 import type {
+  ArchitectureDiff,
   ArchitectureIntent,
   FeatureEvolution,
   FeatureMap,
@@ -482,6 +483,105 @@ export async function featureMapQuery(
   const value: unknown = await response.json();
   if (!validFeatureMap(value, model)) {
     throw new Error("Feature map does not match the current revision.");
+  }
+  return value;
+}
+
+export interface GitCommitOption {
+  readonly ref: string;
+  readonly shortSha: string;
+  readonly label: string;
+  readonly subject: string;
+}
+
+export interface GitDiffRefs {
+  readonly available: boolean;
+  readonly dirty: boolean;
+  readonly defaultBase: string | null;
+  readonly refs: readonly GitCommitOption[];
+}
+
+function validDiffRefs(value: unknown): value is GitDiffRefs {
+  return (
+    record(value) &&
+    typeof value["available"] === "boolean" &&
+    typeof value["dirty"] === "boolean" &&
+    (value["defaultBase"] === null || typeof value["defaultBase"] === "string") &&
+    collection(
+      value["refs"],
+      (r) =>
+        typeof r["ref"] === "string" &&
+        typeof r["shortSha"] === "string" &&
+        typeof r["label"] === "string" &&
+        typeof r["subject"] === "string",
+    )
+  );
+}
+
+export async function diffRefsQuery(model: Graph, signal: AbortSignal): Promise<GitDiffRefs> {
+  const response = await request("diff-refs", { revision: model.index.revision }, signal);
+  const value: unknown = await response.json();
+  if (!validDiffRefs(value)) {
+    throw new Error("Invalid git diff refs payload.");
+  }
+  return value;
+}
+
+function validArchitectureDiff(value: unknown, model: Graph): value is ArchitectureDiff {
+  if (!record(value)) return false;
+  const { index } = model;
+  return (
+    value["repository"] === index.repository &&
+    value["currentRevision"] === index.revision &&
+    value["evidence"] === "static" &&
+    typeof value["baseLabel"] === "string" &&
+    typeof value["baseRevision"] === "string" &&
+    typeof value["currentLabel"] === "string" &&
+    typeof value["summary"] === "string" &&
+    record(value["counts"]) &&
+    collection(
+      value["modules"],
+      (m) =>
+        typeof m["id"] === "string" &&
+        typeof m["path"] === "string" &&
+        typeof m["folder"] === "string" &&
+        typeof m["group"] === "string" &&
+        (m["status"] === "added" || m["status"] === "modified" || m["status"] === "removed") &&
+        typeof m["summary"] === "string",
+    ) &&
+    collection(
+      value["edges"],
+      (e) =>
+        typeof e["from"] === "string" &&
+        typeof e["to"] === "string" &&
+        (e["status"] === "added" || e["status"] === "removed") &&
+        typeof e["crossFolder"] === "boolean",
+    ) &&
+    collection(
+      value["impactedFeatures"],
+      (f) =>
+        typeof f["id"] === "string" &&
+        typeof f["title"] === "string" &&
+        typeof f["moduleId"] === "string" &&
+        typeof f["filePath"] === "string" &&
+        typeof f["changedDirect"] === "boolean" &&
+        typeof f["changedUpstreamCount"] === "number" &&
+        typeof f["summary"] === "string",
+    )
+  );
+}
+
+export async function architectureDiffQuery(
+  model: Graph,
+  base: string | undefined,
+  signal: AbortSignal,
+): Promise<ArchitectureDiff> {
+  const qs: Record<string, string> = { revision: model.index.revision };
+  if (base) qs["base"] = base;
+  const response = await request("diff", qs, signal);
+  const value: unknown = await response.json();
+  if (!validArchitectureDiff(value, model)) {
+    throw new Error("Architectural diff does not match the current revision.");
   }
   return value;
 }

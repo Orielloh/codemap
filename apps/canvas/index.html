@@ -20,6 +20,7 @@
   <span id="status" role="status">Indexing</span>
   <nav class="header-modes" aria-label="Workspace modes">
     <button type="button" id="features" title="Map an end-to-end feature across the architecture" aria-pressed="false" disabled><i data-icon="compass"></i><span>Features</span></button>
+    <button type="button" id="changes" title="Compare architectural changes against git history" aria-pressed="false" disabled><i data-icon="diff"></i><span>Changes</span></button>
     <button type="button" id="trace" title="Trace how a function runs" aria-pressed="false" disabled><i data-icon="trace"></i><span>Trace</span></button>
     <button type="button" id="health" title="Inspect architecture issues" aria-label="Health" aria-pressed="false" disabled><i data-icon="health"></i><span>Health</span></button>
     <button type="button" id="design" aria-label="Draft" title="Sketch architecture changes"><i data-icon="design"></i><span>Draft</span></button>
@@ -58,6 +59,15 @@
     <div id="health-summary" role="status"></div>
     <div id="findings"></div>
     <button type="button" id="health-map">View map</button>
+  </aside>
+  <aside id="diff-panel" aria-label="Architectural changes" hidden>
+    <div class="bar"><i data-icon="diff"></i><strong>Changes</strong><button type="button" id="exit-diff" title="Close changes" aria-label="Close changes" data-icon="x"></button></div>
+    <div class="diff-picker">
+      <label for="diff-base">Compare against</label>
+      <select id="diff-base" aria-label="Git base reference"></select>
+    </div>
+    <div id="diff-summary" role="status"></div>
+    <div id="diff-body"></div>
   </aside>
   <aside id="feature-panel" aria-label="Feature maps" hidden>
     <div class="bar"><i data-icon="compass"></i><strong>Feature Map</strong><button type="button" id="exit-features" title="Close feature map" aria-label="Close feature map" data-icon="x"></button></div>

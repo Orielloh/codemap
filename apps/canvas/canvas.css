@@ -915,6 +915,42 @@
   .wire.cross-folder {
     --line: #6b84ad;
   }
+  .wire.diff-edge-dim {
+    opacity: 0.14;
+  }
+  .wire.diff-edge-added {
+    --line: #10a36f;
+  }
+  .wire.diff-edge-cross {
+    --line: #d97706;
+  }
+  .wire.diff-edge-added .line,
+  .wire.diff-edge-cross .line {
+    stroke-width: 2.6;
+    stroke-dasharray: 8 5;
+    animation: flowDash 0.85s linear infinite;
+  }
+  .node.diff-added {
+    border-color: #16a36e;
+    box-shadow:
+      0 0 0 3px #10b98126,
+      0 6px 16px #0f76511c;
+  }
+  .node.diff-modified {
+    border-color: #d98218;
+    box-shadow:
+      0 0 0 3px #f59e0b26,
+      0 6px 16px #92400e18;
+  }
+  .node.diff-unchanged {
+    opacity: 0.34;
+  }
+  .node.diff-focus {
+    border-color: var(--blue);
+    box-shadow:
+      0 0 0 4px #245de436,
+      0 8px 20px #1e3a8a26;
+  }
   .wire.selected,
   .wire:hover,
   .wire:focus-visible,
@@ -1439,6 +1475,269 @@
   }
   .logic-node.kind-throw .logic-badge {
     color: #a6281b;
+  }
+
+  /* Visual PR & Agent Diff Mode */
+  body:has(#diff-panel:not([hidden])) :is(#explorer, #show, .tabs, #world-expand) {
+    display: none;
+  }
+  #diff-panel {
+    width: clamp(304px, 23vw, 384px);
+  }
+  #diff-panel .bar {
+    gap: 9px;
+    border-bottom: 1px solid var(--border);
+  }
+  #exit-diff {
+    margin-left: auto;
+  }
+  .diff-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 14px 8px;
+  }
+  .diff-picker label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #62748e;
+  }
+  #diff-base {
+    width: 100%;
+    height: 34px;
+    padding: 0 8px;
+    border: 1px solid #cbd5e4;
+    border-radius: 7px;
+    background: #f8fafd;
+    font-size: 12.5px;
+    color: #21304a;
+  }
+  #diff-summary {
+    padding: 6px 14px 10px;
+    border-bottom: 1px solid #edf1f7;
+    font-size: 12px;
+    color: #53647f;
+  }
+  .diff-kpis {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 6px;
+  }
+  .diff-kpi {
+    padding: 2px 7px;
+    border-radius: 99px;
+    font: 600 11px var(--mono);
+  }
+  .diff-kpi.added {
+    background: #e4f7ef;
+    color: #097250;
+  }
+  .diff-kpi.modified {
+    background: #fef3dc;
+    color: #a35208;
+  }
+  .diff-kpi.removed {
+    background: #fdeceb;
+    color: #b42318;
+  }
+  .diff-kpi.impacted {
+    background: #e8f0ff;
+    color: #1948be;
+  }
+  .diff-headline {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #364764;
+  }
+  .diff-crossing-alert {
+    margin-top: 7px;
+    padding: 6px 9px;
+    border-radius: 7px;
+    background: #fff7e6;
+    border: 1px solid #ecc272;
+    color: #8f4707;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  #diff-body {
+    flex: 1;
+    overflow: auto;
+    padding: 6px 12px 24px;
+    scrollbar-width: thin;
+  }
+  .diff-section-head {
+    margin: 14px 2px 7px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #62748e;
+  }
+  .diff-feature-card {
+    padding: 9px 10px;
+    margin-bottom: 6px;
+    border: 1px solid #dce5f3;
+    border-radius: 9px;
+    background: #f9fbfe;
+  }
+  .diff-feature-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .diff-feature-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1c2a42;
+  }
+  .diff-chip {
+    padding: 1.5px 7px;
+    border-radius: 99px;
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .diff-chip.modified {
+    background: #fef3dc;
+    color: #a35208;
+  }
+  .diff-chip.impacted {
+    background: #e8f0ff;
+    color: #1948be;
+  }
+  .diff-feature-sub {
+    margin: 4px 0 6px;
+    font-size: 11.5px;
+    line-height: 1.38;
+    color: #556680;
+  }
+  .diff-evo-btn {
+    padding: 4px 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--blue);
+    background: #eaf1ff;
+    border-radius: 6px;
+  }
+  .diff-evo-btn:hover {
+    background: var(--blue);
+    color: white;
+  }
+  .diff-files-head {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .diff-filter-pills {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+  .diff-filter-btn {
+    padding: 3px 8px;
+    font-size: 11.5px;
+    font-weight: 500;
+    border-radius: 99px;
+    background: #f1f4f9;
+    color: #465874;
+  }
+  .diff-filter-btn.active {
+    background: #1d4ed8;
+    color: white;
+  }
+  .diff-file-row {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 7px 9px;
+    margin-bottom: 3px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+  }
+  .diff-file-row:hover {
+    background: #f2f6fc;
+    border-color: #d6e1f4;
+  }
+  .diff-file-row.selected {
+    background: #e9f1ff;
+    border-color: #9cbbf7;
+  }
+  .diff-file-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .diff-status-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: 700 12px var(--mono);
+    flex: none;
+  }
+  .diff-status-dot.added {
+    background: #dff6ec;
+    color: #097250;
+  }
+  .diff-status-dot.modified {
+    background: #fef3dc;
+    color: #a35208;
+  }
+  .diff-status-dot.removed {
+    background: #fdeceb;
+    color: #b42318;
+  }
+  .diff-file-name {
+    font: 600 12.5px var(--mono);
+    color: #1f2e48;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .diff-file-meta {
+    font-size: 11px;
+    color: #5e708b;
+    padding-left: 24px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .diff-edge-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 6px;
+    border-radius: 6px;
+    font: 11.5px var(--mono);
+    color: #30415d;
+  }
+  .diff-edge-from,
+  .diff-edge-to {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .diff-cross-tag {
+    margin-left: auto;
+    padding: 1px 6px;
+    border-radius: 99px;
+    font: 700 9.5px var(--mono);
+    background: #fff3d6;
+    color: #9a4c07;
+    flex: none;
+  }
+  .diff-empty {
+    padding: 8px 4px;
+    font-size: 12px;
+    color: #667892;
   }
 
   /* Eagle-Eye Cinematic Feature Map Mode */

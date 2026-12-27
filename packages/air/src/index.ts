@@ -9,6 +9,14 @@ export {
   type Finding,
 } from "./diagnostics.js";
 export {
+  type ArchitectureDiff,
+  type DiffStatus,
+  diffArchitectures,
+  type EdgeDiff,
+  type ImpactedFeature,
+  type ModuleDiff,
+} from "./diff.js";
+export {
   coverageFor,
   type Evaluation,
   type EvaluationCase,

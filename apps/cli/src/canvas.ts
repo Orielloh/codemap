@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { AnalysisInputError, TypeScriptProject } from "@codemap/typescript-analysis";
+import {
+  AnalysisInputError,
+  diffArchitectures,
+  TypeScriptProject,
+} from "@codemap/typescript-analysis";
+import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
 import { projectPaths, readProject } from "./read-selection.js";
 
 const [repository = "codemap", config] = process.argv.slice(2);
@@ -19,6 +24,7 @@ let current:
       json: string;
       diagnostics?: string;
       features?: string;
+      diffs: Map<string, string>;
       sources: Map<string, string>;
       analysis: ReturnType<TypeScriptProject["analyze"]>;
     }
@@ -42,7 +48,14 @@ function refresh(force: boolean) {
     if (text === undefined) throw new Error("Index and capture disagree.");
     sources.set(module.id, text);
   }
-  current = { stamp, revision: index.revision, json: JSON.stringify(index), sources, analysis };
+  current = {
+    stamp,
+    revision: index.revision,
+    json: JSON.stringify(index),
+    diffs: new Map(),
+    sources,
+    analysis,
+  };
   return current;
 }
 
@@ -111,13 +124,41 @@ const server = createServer((req, res) => {
       path === "/file-logic" ||
       path === "/features" ||
       path === "/feature-evolution" ||
-      path === "/feature-map"
+      path === "/feature-map" ||
+      path === "/diff-refs" ||
+      path === "/diff"
     ) {
       if (!current || current.revision !== url.searchParams.get("revision"))
         return send(409, "Revision changed. Refresh the map.");
       if (path === "/diagnostics") {
         current.diagnostics ??= JSON.stringify(current.analysis.diagnostics());
         return send(200, current.diagnostics, "application/json");
+      }
+      if (path === "/diff-refs") {
+        return send(200, JSON.stringify(listGitDiffRefs()), "application/json");
+      }
+      if (path === "/diff") {
+        const requestedBase = url.searchParams.get("base");
+        const refsInfo = requestedBase ? undefined : listGitDiffRefs();
+        const baseRef = requestedBase || refsInfo?.defaultBase;
+        if (!baseRef) {
+          return send(422, "No git history available to compare against.");
+        }
+        const cached = current.diffs.get(baseRef);
+        if (cached) return send(200, cached, "application/json");
+        const snapshot = readGitProjectFiles(baseRef);
+        const baseProject = new TypeScriptProject(repository, config);
+        const baseIndex = baseProject.index(snapshot.files);
+        const diff = diffArchitectures(
+          baseIndex,
+          current.analysis.index,
+          snapshot.label,
+          refsInfo?.dirty ? "Working tree" : "Current",
+        );
+        const payload = JSON.stringify(diff);
+        if (current.diffs.size > 12) current.diffs.clear();
+        current.diffs.set(baseRef, payload);
+        return send(200, payload, "application/json");
       }
       if (path === "/features") {
         current.features ??= JSON.stringify(current.analysis.featureCatalog());

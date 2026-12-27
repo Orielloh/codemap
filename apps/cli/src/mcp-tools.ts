@@ -1,4 +1,9 @@
-import { AnalysisInputError, type TypeScriptProject } from "@codemap/typescript-analysis";
+import {
+  AnalysisInputError,
+  diffArchitectures,
+  TypeScriptProject,
+} from "@codemap/typescript-analysis";
+import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
 
 type Analysis = ReturnType<TypeScriptProject["analyze"]>;
 type Module = Analysis["index"]["modules"][number];
@@ -208,6 +213,22 @@ export const mcpTools = [
         title: {
           type: "string",
           description: "Optional display title for the feature map.",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+  },
+  {
+    name: "codemap_diff",
+    description:
+      "Compare the current workspace architecture against a git base ref (defaults to HEAD when uncommitted edits exist, otherwise HEAD~1): returns added/modified/removed modules, new/removed supply links (highlighting cross-folder boundary crossings), and impacted Platform Features.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        base: {
+          type: "string",
+          description: "Optional git ref (e.g. HEAD, HEAD~1, main, or commit SHA).",
         },
       },
       additionalProperties: false,
@@ -912,6 +933,27 @@ export function createMcpHandler(
               }),
               evolution,
             };
+            break;
+          }
+          case "codemap_diff": {
+            const requested = readOptionalString(args, "base");
+            const refs = requested ? undefined : listGitDiffRefs();
+            const baseRef = requested ?? refs?.defaultBase;
+            if (!baseRef) {
+              throw new AnalysisInputError("No git base ref available in this directory.");
+            }
+            const baseSnapshot = readGitProjectFiles(baseRef);
+            const baseProject = new TypeScriptProject(
+              analysis.index.repository,
+              analysis.index.config,
+            );
+            const baseIndex = baseProject.index(baseSnapshot.files);
+            data = diffArchitectures(
+              baseIndex,
+              analysis.index,
+              baseSnapshot.label,
+              refs?.dirty ? "Working tree" : "Current",
+            );
             break;
           }
           default:

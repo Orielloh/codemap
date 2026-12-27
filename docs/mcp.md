@@ -27,6 +27,7 @@ All tools are read-only, bounded and return exact `repository`, `revision` and `
 | `codemap_inspect_module` | Full details for one module: role, intent, folder placement review, symbols, exports and links      |
 | `codemap_trace`          | Forward, reverse or bidirectional static call trace with optional backward input slicing            |
 | `codemap_feature_map`    | Left-to-right cumulative Feature Evolution (foundations → final feature across folders) & call flow |
+| `codemap_diff`           | Compare current architecture against git history: changed files, new crossings & impacted features  |
 | `codemap_diagnostics`    | Boundary violations, cycles, cohesion, clones and workflow gaps (defaults to actionable severities) |
 | `codemap_impact`         | Direct importers, transitive reverse dependents, reverse callers and affected declared workflows    |
 

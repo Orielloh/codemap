@@ -506,7 +506,10 @@ export function featurePanel(actions: FeaturePanelActions) {
     }
   }
 
-  async function open(model: Graph) {
+  async function open(
+    model: Graph,
+    initial?: { readonly moduleId: string; readonly title?: string },
+  ) {
     currentModel = model;
     openState = true;
     panel.hidden = false;
@@ -526,11 +529,18 @@ export function featurePanel(actions: FeaturePanelActions) {
       if (controller.signal.aborted || !openState) return;
       catalog = data;
       renderCatalog(data.features);
-      const first = data.features[0];
-      if (first) {
-        await loadEvolution({ moduleId: first.moduleId, title: first.title });
+      if (initial) {
+        await loadEvolution({
+          moduleId: initial.moduleId,
+          ...(initial.title ? { title: initial.title } : {}),
+        });
       } else {
-        statusEl.textContent = "Type any feature or file name to map its evolution.";
+        const first = data.features[0];
+        if (first) {
+          await loadEvolution({ moduleId: first.moduleId, title: first.title });
+        } else {
+          statusEl.textContent = "Type any feature or file name to map its evolution.";
+        }
       }
     } catch (error) {
       if (controller.signal.aborted) return;

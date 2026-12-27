@@ -100,6 +100,11 @@ test("canvas publishes complete revisions and serves only their indexed source",
   assert.equal(evoJson.modules[0]?.stage, "final");
   assert.equal((await get(`feature-evolution?revision=${revision}`)).status, 400);
   assert.equal((await get(`feature-evolution?revision=${revision}&query=missing`)).status, 422);
+  const diffRefsRes = await get(`diff-refs?revision=${revision}`);
+  assert.equal(diffRefsRes.status, 200);
+  const diffRefsJson = (await diffRefsRes.json()) as { available: boolean };
+  assert.equal(typeof diffRefsJson.available, "boolean");
+  assert.equal((await get(`diff?revision=${revision}&base=-bad-flag`)).status, 422);
   const source = `source?revision=${revision}&id=${encodeURIComponent(module.id)}`;
   assert.equal((await get(`source?revision=${revision}&id=hidden.ts`)).status, 404);
   assert.equal((await get("index?revision=" + revision)).status, 204);
@@ -112,6 +117,7 @@ test("canvas publishes complete revisions and serves only their indexed source",
   assert.equal((await get(fileLogicPath)).status, 409);
   assert.equal((await get(featuresPath)).status, 409);
   assert.equal((await get(evoPath)).status, 409);
+  assert.equal((await get(`diff-refs?revision=${revision}`)).status, 409);
   assert.equal((await get(featureMapPath)).status, 409);
   assert.equal((await get(diagnostics)).status, 409);
   assert.equal((await get(path + "forward")).status, 409);
