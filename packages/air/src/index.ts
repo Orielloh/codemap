@@ -25,10 +25,19 @@ export {
   readExecution,
 } from "./execution.js";
 export {
+  buildFeatureEvolution,
   buildFeatureMap,
+  discoverPlatformFeatures,
+  type FeatureCategory,
   type FeatureEdge,
+  type FeatureEvolution,
+  type FeatureEvolutionEdge,
+  type FeatureEvolutionFolder,
+  type FeatureEvolutionModule,
   type FeatureMap,
   type FeatureStage,
+  featureEvolutionLimit,
+  type PlatformFeature,
 } from "./feature-map.js";
 export {
   analyzeFolderBoundaries,

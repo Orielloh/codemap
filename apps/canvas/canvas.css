@@ -1611,6 +1611,16 @@
   .feature-edge.cross-group .farrow {
     fill: #38bdf8;
   }
+  .feature-edge.trace-up .fline {
+    stroke: #34d399;
+    stroke-width: 2.8;
+    stroke-dasharray: 8 5;
+    animation: flowDash 0.85s linear infinite;
+  }
+  .feature-edge.trace-up .fdot,
+  .feature-edge.trace-up .farrow {
+    fill: #34d399;
+  }
   .feature-edge.active .fline {
     stroke: #fbbf24;
     stroke-width: 3.2;
@@ -1691,6 +1701,96 @@
     background: #3d2c12;
     color: #fcd34d;
     border: 1px solid #92671d;
+  }
+  /* Feature Evolution Folder Swimlanes & Progression Column Headers */
+  .evo-col-head {
+    position: absolute;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 99px;
+    background: #14243ecc;
+    border: 1px solid #2b446d;
+    font: 700 11.5px var(--mono);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #9bb5da;
+    z-index: 2;
+  }
+  .evo-col-head.final {
+    background: #0d3a30e0;
+    border-color: #2fb88c;
+    color: #6ee7b7;
+    box-shadow: 0 0 18px #10b98130;
+  }
+  .evo-lane {
+    position: absolute;
+    border: 1.5px dashed #2e4872;
+    border-radius: 16px;
+    background: #111f3785;
+    z-index: 0;
+  }
+  .evo-lane.final-folder {
+    border-color: #29866d;
+    background: #0e282a80;
+  }
+  .evo-lane-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 16px;
+    user-select: none;
+  }
+  .evo-lane-head .icon {
+    width: 15px;
+    height: 15px;
+    color: #60a5fa;
+    fill: #1c355c;
+  }
+  :where(.evo-lane.final-folder) .evo-lane-head .icon {
+    color: #34d399;
+    fill: #133f36;
+  }
+  .evo-lane-path {
+    font: 700 13px var(--mono);
+    color: #d7e6fb;
+  }
+  .evo-lane-count {
+    font-size: 11px;
+    color: #87a1c7;
+  }
+  .evo-lane-final-tag {
+    margin-left: auto;
+    padding: 2px 8px;
+    border-radius: 99px;
+    font: 700 10px var(--mono);
+    letter-spacing: 0.05em;
+    background: #10b98126;
+    color: #6ee7b7;
+    border: 1px solid #2fb88c77;
+  }
+  .feature-stage.final-feature {
+    background: #102a2bf5;
+    border-color: #34d399;
+    box-shadow:
+      0 0 0 2px #34d39930,
+      0 12px 32px #02061299;
+  }
+  .feature-stage.upstream {
+    border-color: #34d399;
+    box-shadow:
+      0 0 0 2px #34d3992e,
+      0 10px 26px #0206128a;
+  }
+  .stage-role.stage-final {
+    color: #6ee7b7;
+  }
+  .stage-role.stage-foundation {
+    color: #fcd34d;
+  }
+  .stage-role.stage-evolution {
+    color: #93c5fd;
   }
   .feature-stage {
     position: absolute;

@@ -1,7 +1,13 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import type { IndexedModule, ModuleDependency, ProjectIndex, Step } from "@codemap/air";
-import { buildLogicDiagram, diagnose, Proposal, proposalBase } from "@codemap/air";
+import {
+  buildFeatureEvolution,
+  buildLogicDiagram,
+  diagnose,
+  Proposal,
+  proposalBase,
+} from "@codemap/air";
 import { validTrace } from "../dist/data.js";
 import {
   classifySpecifier,
@@ -14,7 +20,11 @@ import {
   project,
 } from "../dist/graph.js";
 import { healthModel, validReport } from "../dist/health-model.js";
-import { layoutLogicDiagram, layoutWorldRegions } from "../dist/logic-layout.js";
+import {
+  layoutFeatureEvolution,
+  layoutLogicDiagram,
+  layoutWorldRegions,
+} from "../dist/logic-layout.js";
 import { describe, visibleComponents, wires } from "../dist/proposal-view.js";
 import { routes } from "../dist/routes.js";
 import { traceMap } from "../dist/trace-map.js";
@@ -524,4 +534,27 @@ test("layoutWithFolders clusters sibling packages and separates subfolders into 
   assert.ok(allWorld.regions.some((r) => r.folderPath === "apps/web/src"));
   assert.ok(allWorld.regions.some((r) => r.folderPath === "apps/web/test"));
   assert.deepEqual(allWorld.parentFrames.map((p) => p.path).sort(), ["apps", "packages"]);
+
+  // Feature Evolution swimlane layout places the Final Feature strictly furthest right with zero lane overlap.
+  const evo = buildFeatureEvolution(graph.index, "apps/web/src/ui.ts", graph.intent, "Web UI");
+  const laid = layoutFeatureEvolution(evo);
+  assert.equal(laid.lanes.length, 3);
+  const finalCard = laid.byId.get("apps/web/src/ui.ts");
+  assert.ok(finalCard);
+  for (const card of laid.modules) {
+    if (card.mod.moduleId !== finalCard.mod.moduleId) {
+      assert.ok(
+        card.x + card.w < finalCard.x,
+        `${card.mod.path} must sit strictly to the left of the Final Feature`,
+      );
+    }
+  }
+  for (let i = 0; i < laid.lanes.length; i++) {
+    for (let j = i + 1; j < laid.lanes.length; j++) {
+      const a = laid.lanes[i];
+      const b = laid.lanes[j];
+      assert.ok(a && b);
+      assert.ok(a.y + a.h < b.y, "Folder swimlanes must never overlap");
+    }
+  }
 });

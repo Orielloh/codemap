@@ -1,130 +1,24 @@
-import type { FeatureMap, FeatureStage } from "@codemap/air";
-import { type FeatureCatalog, featureMapQuery, featuresCatalog } from "./data.js";
+import type { FeatureEvolution, FeatureEvolutionModule, PlatformFeature } from "@codemap/air";
+import { type FeatureCatalog, featureEvolutionQuery, featuresCatalog } from "./data.js";
 import type { DeepBounds } from "./deep-views.js";
 import { button, category, el, get, icon, svg } from "./dom.js";
 import { basename, type Graph } from "./graph.js";
+import { layoutFeatureEvolution, type PlacedEvolutionModule } from "./logic-layout.js";
 
 export interface FeaturePanelActions {
   renderCustom: (fn: (world: HTMLElement) => DeepBounds, refit?: boolean) => void;
   panToBox: (x: number, y: number, w: number, h: number, scale?: number) => void;
   fit: () => void;
-  openLogic: (fileId: string, symbolId: string) => void;
-  inspectCode: (fileId: string, symbolId: string) => void;
+  openFileLogic: (fileId: string) => void;
+  inspectCode: (fileId: string) => void;
   onExit: () => void;
 }
 
-interface PlacedStage {
-  readonly stage: FeatureStage;
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-}
-
-const stageRoleLabel: Record<FeatureStage["role"], string> = {
-  entry: "START",
-  orchestrator: "ORCHESTRATOR",
-  collaborator: "STEP",
-  leaf: "RESULT",
+const stageLabel: Record<FeatureEvolutionModule["stage"], string> = {
+  foundation: "FOUNDATION",
+  evolution: "EVOLVES",
+  final: "FINAL FEATURE",
 };
-
-function layoutFeatureMap(map: FeatureMap): {
-  readonly stages: readonly PlacedStage[];
-  readonly byId: ReadonlyMap<string, PlacedStage>;
-  readonly bounds: DeepBounds;
-} {
-  if (!map.stages.length) {
-    return {
-      stages: [],
-      byId: new Map(),
-      bounds: { x: 0, y: 0, w: 420, h: 220 },
-    };
-  }
-
-  // BFS depth from entry so execution flows cleanly left -> right.
-  const outgoing = new Map<string, string[]>();
-  for (const edge of map.edges) {
-    const list = outgoing.get(edge.from) ?? [];
-    list.push(edge.to);
-    outgoing.set(edge.from, list);
-  }
-  const colOf = new Map<string, number>();
-  const startId = map.stages[0]?.symbolId ?? map.entry;
-  colOf.set(startId, 0);
-  const queue: string[] = [startId];
-  for (let i = 0; i < queue.length; i++) {
-    const id = queue[i];
-    if (!id) continue;
-    const col = colOf.get(id) ?? 0;
-    for (const next of outgoing.get(id) ?? []) {
-      if (!colOf.has(next)) {
-        colOf.set(next, col + 1);
-        queue.push(next);
-      }
-    }
-  }
-  let maxCol = Math.max(0, ...colOf.values());
-  for (const stage of map.stages) {
-    if (!colOf.has(stage.symbolId)) {
-      maxCol++;
-      colOf.set(stage.symbolId, maxCol);
-    }
-  }
-
-  const columns: FeatureStage[][] = [];
-  for (const stage of map.stages) {
-    const col = colOf.get(stage.symbolId) ?? 0;
-    columns[col] ??= [];
-    columns[col].push(stage);
-  }
-
-  const cardW = 296;
-  const cardH = 166;
-  const colGap = 116;
-  const rowGap = 32;
-  const stages: PlacedStage[] = [];
-  const byId = new Map<string, PlacedStage>();
-  let minX = Infinity,
-    minY = Infinity,
-    maxX = -Infinity,
-    maxY = -Infinity;
-
-  let colIndex = 0;
-  for (const group of columns) {
-    if (!group?.length) continue;
-    // Wrap tall columns into chunks of 4 so the eagle-eye silhouette stays panoramic.
-    for (let start = 0; start < group.length; start += 4) {
-      const slice = group.slice(start, start + 4);
-      const totalH = slice.length * cardH + (slice.length - 1) * rowGap;
-      let y = -totalH / 2 + 46;
-      const x = colIndex * (cardW + colGap);
-      for (const stage of slice) {
-        const placed: PlacedStage = { stage, x, y, w: cardW, h: cardH };
-        stages.push(placed);
-        byId.set(stage.symbolId, placed);
-        minX = Math.min(minX, x);
-        minY = Math.min(minY, y);
-        maxX = Math.max(maxX, x + cardW);
-        maxY = Math.max(maxY, y + cardH);
-        y += cardH + rowGap;
-      }
-      colIndex++;
-    }
-  }
-
-  // Reserve room for the eagle-eye banner above the stages.
-  const bannerTop = (Number.isFinite(minY) ? minY : 0) - 96;
-  return {
-    stages,
-    byId,
-    bounds: {
-      x: Number.isFinite(minX) ? minX : 0,
-      y: bannerTop,
-      w: Number.isFinite(maxX - minX) ? Math.max(540, maxX - minX) : 540,
-      h: Number.isFinite(maxY - bannerTop) ? Math.max(300, maxY - bannerTop + 36) : 300,
-    },
-  };
-}
 
 export function featurePanel(actions: FeaturePanelActions) {
   const panel = get("feature-panel");
@@ -139,9 +33,9 @@ export function featurePanel(actions: FeaturePanelActions) {
   let openState = false;
   let currentModel: Graph | undefined;
   let catalog: FeatureCatalog | undefined;
-  let activeMap: FeatureMap | undefined;
-  let placedStages: readonly PlacedStage[] = [];
-  let activeStageIdx = 0;
+  let activeEvo: FeatureEvolution | undefined;
+  let placedModules: readonly PlacedEvolutionModule[] = [];
+  let activeIdx = 0;
   let tourTimer: number | undefined;
   let playing = false;
   let req: AbortController | undefined;
@@ -153,93 +47,123 @@ export function featurePanel(actions: FeaturePanelActions) {
     updateTourBar();
   }
 
-  function highlightStage(idx: number, glide: boolean) {
-    if (!placedStages.length) return;
-    activeStageIdx = ((idx % placedStages.length) + placedStages.length) % placedStages.length;
-    const current = placedStages[activeStageIdx];
+  /** Computes all transitive upstream providers and downstream consumers of a module inside the feature. */
+  function traceLineage(evo: FeatureEvolution, focusId: string) {
+    const upstream = new Set<string>();
+    const downstream = new Set<string>();
+    const byId = new Map(evo.modules.map((m) => [m.moduleId, m]));
+
+    const upQueue = [...(byId.get(focusId)?.importedFrom ?? [])];
+    for (let i = 0; i < upQueue.length; i++) {
+      const id = upQueue[i];
+      if (!id || id === focusId || upstream.has(id)) continue;
+      upstream.add(id);
+      for (const next of byId.get(id)?.importedFrom ?? []) {
+        if (!upstream.has(next)) upQueue.push(next);
+      }
+    }
+
+    const downQueue = [...(byId.get(focusId)?.providesTo ?? [])];
+    for (let i = 0; i < downQueue.length; i++) {
+      const id = downQueue[i];
+      if (!id || id === focusId || downstream.has(id)) continue;
+      downstream.add(id);
+      for (const next of byId.get(id)?.providesTo ?? []) {
+        if (!downstream.has(next)) downQueue.push(next);
+      }
+    }
+
+    return { upstream, downstream };
+  }
+
+  function highlightModule(idx: number, glide: boolean) {
+    if (!placedModules.length || !activeEvo) return;
+    activeIdx = ((idx % placedModules.length) + placedModules.length) % placedModules.length;
+    const current = placedModules[activeIdx];
     if (!current) return;
     const world = get("world");
-    const activeId = current.stage.symbolId;
-    const linked = new Set<string>([activeId]);
+    const activeId = current.mod.moduleId;
+    const { upstream, downstream } = traceLineage(activeEvo, activeId);
+
     for (const edge of world.querySelectorAll<SVGGElement>(".feature-edge")) {
       const from = edge.dataset["from"] ?? "";
       const to = edge.dataset["to"] ?? "";
-      const hit = from === activeId || to === activeId;
-      edge.classList.toggle("active", hit);
-      edge.classList.toggle("dim", !hit);
-      if (hit) {
-        linked.add(from);
-        linked.add(to);
-      }
+      const isUp =
+        (from === activeId ? false : upstream.has(from)) && (to === activeId || upstream.has(to));
+      const isDown = (from === activeId || downstream.has(from)) && downstream.has(to);
+      edge.classList.toggle("trace-up", isUp);
+      edge.classList.toggle("active", isDown);
+      edge.classList.toggle("dim", !isUp && !isDown);
     }
     for (const card of world.querySelectorAll<HTMLElement>(".feature-stage")) {
-      const id = card.dataset["symbol"] ?? "";
+      const id = card.dataset["module"] ?? "";
       card.classList.toggle("active", id === activeId);
-      card.classList.toggle("neighbor", id !== activeId && linked.has(id));
-      card.classList.toggle("dim", !linked.has(id));
+      card.classList.toggle("upstream", upstream.has(id));
+      card.classList.toggle("neighbor", downstream.has(id));
+      card.classList.toggle("dim", id !== activeId && !upstream.has(id) && !downstream.has(id));
     }
     if (glide) {
-      actions.panToBox(current.x, current.y, current.w, current.h, 0.94);
+      actions.panToBox(current.x, current.y, current.w, current.h, 0.92);
     }
     updateTourBar();
   }
 
-  function clearStageFocus() {
+  function clearFocus() {
     const world = get("world");
     for (const edge of world.querySelectorAll<SVGGElement>(".feature-edge")) {
-      edge.classList.remove("active", "dim");
+      edge.classList.remove("active", "trace-up", "dim");
     }
     for (const card of world.querySelectorAll<HTMLElement>(".feature-stage")) {
-      card.classList.remove("active", "neighbor", "dim");
+      card.classList.remove("active", "upstream", "neighbor", "dim");
     }
   }
 
   function updateTourBar() {
-    if (!openState || !activeMap || !placedStages.length) {
+    if (!openState || !activeEvo || !placedModules.length) {
       tourBar.hidden = true;
       return;
     }
     tourBar.hidden = false;
-    const current = placedStages[activeStageIdx];
+    const current = placedModules[activeIdx];
     if (!current) return;
-    const { stage } = current;
+    const { mod } = current;
 
     const head = el("div", "tour-meta");
     head.append(
-      el("span", "tour-step-pill", `Step ${activeStageIdx + 1} / ${placedStages.length}`),
-      el("strong", "tour-title", `${stage.symbolName}()`),
-      el("span", "tour-file", stage.modulePath),
+      el("span", "tour-step-pill", `Step ${activeIdx + 1} / ${placedModules.length}`),
+      el("strong", "tour-title", basename(mod.path)),
+      el("span", "tour-file", `${mod.folder}/`),
     );
-    const story = el("p", "tour-narrative", stage.narrative);
+    const story = el("p", "tour-narrative", mod.narrative);
 
     const controls = el("div", "tour-controls");
     const prev = button(
       "Prev",
       () => {
         stopTour();
-        highlightStage(activeStageIdx - 1, true);
+        highlightModule(activeIdx - 1, true);
       },
       "tour-btn",
       "back",
     );
     const play = button(
-      playing ? "Pause" : "Play tour",
+      playing ? "Pause" : "Play evolution",
       () => {
         if (playing) {
           stopTour();
           return;
         }
         playing = true;
-        highlightStage(activeStageIdx, true);
+        highlightModule(activeIdx, true);
         tourTimer = window.setInterval(() => {
-          if (activeStageIdx + 1 >= placedStages.length) {
+          if (activeIdx + 1 >= placedModules.length) {
             stopTour();
-            clearStageFocus();
+            clearFocus();
             actions.fit();
             return;
           }
-          highlightStage(activeStageIdx + 1, true);
-        }, 2600);
+          highlightModule(activeIdx + 1, true);
+        }, 2500);
         updateTourBar();
       },
       playing ? "tour-btn primary active" : "tour-btn primary",
@@ -249,26 +173,26 @@ export function featurePanel(actions: FeaturePanelActions) {
       "Next",
       () => {
         stopTour();
-        highlightStage(activeStageIdx + 1, true);
+        highlightModule(activeIdx + 1, true);
       },
       "tour-btn",
       "arrow",
     );
     const overview = button(
-      "Eagle eye",
+      "Full feature",
       () => {
         stopTour();
-        clearStageFocus();
+        clearFocus();
         actions.fit();
       },
       "tour-btn",
       "fit",
     );
     const dive = button(
-      "Logic ↘",
+      "Internals ↘",
       () => {
         stopTour();
-        actions.openLogic(stage.moduleId, stage.symbolId);
+        actions.openFileLogic(mod.moduleId);
       },
       "tour-btn",
       "expand",
@@ -280,27 +204,28 @@ export function featurePanel(actions: FeaturePanelActions) {
     tourBar.replaceChildren(topRow, story);
   }
 
-  function renderMap(map: FeatureMap) {
+  function renderEvolution(evo: FeatureEvolution) {
     stopTour();
-    activeMap = map;
-    activeStageIdx = 0;
-    const laid = layoutFeatureMap(map);
-    placedStages = laid.stages;
+    activeEvo = evo;
+    const laid = layoutFeatureEvolution(evo);
+    placedModules = laid.modules;
+    // Start tour bar highlighting the culminating Final Feature info while showing the full eagle-eye overview.
+    activeIdx = Math.max(0, placedModules.length - 1);
 
     actions.renderCustom((world) => {
       const layer = svg("svg", { class: "wires feature-wires", width: 1, height: 1 });
 
-      for (const edge of map.edges) {
+      for (const edge of evo.edges) {
         const from = laid.byId.get(edge.from);
         const to = laid.byId.get(edge.to);
         if (!from || !to) continue;
         const goingRight = to.x > from.x;
         const sameCol = Math.abs(to.x - from.x) < 10;
         let d: string;
-        let ex: number;
-        let ey: number;
         let sx: number;
         let sy: number;
+        let ex: number;
+        let ey: number;
         let dir = 1;
 
         if (sameCol) {
@@ -309,7 +234,7 @@ export function featurePanel(actions: FeaturePanelActions) {
           sy = goingDown ? from.y + from.h : from.y;
           ex = to.x + to.w / 2;
           ey = goingDown ? to.y : to.y + to.h;
-          const arcX = from.x - 38;
+          const arcX = from.x - 36;
           d = `M${sx} ${sy} C${arcX} ${sy}, ${arcX} ${ey}, ${ex} ${ey + (goingDown ? -9 : 9)}`;
           dir = goingDown ? 2 : -2;
         } else {
@@ -318,12 +243,12 @@ export function featurePanel(actions: FeaturePanelActions) {
           ex = goingRight ? to.x : to.x + to.w;
           ey = to.y + to.h / 2;
           dir = goingRight ? 1 : -1;
-          const bend = Math.max(54, Math.abs(ex - sx) * 0.45);
+          const bend = Math.max(54, Math.abs(ex - sx) * 0.44);
           d = `M${sx} ${sy} C${sx + dir * bend} ${sy}, ${ex - dir * bend} ${ey}, ${ex - dir * 9} ${ey}`;
         }
 
         const g = svg("g", {
-          class: `feature-edge${edge.crossGroup ? " cross-group" : ""}`,
+          class: `feature-edge${edge.crossFolder ? " cross-group" : ""}`,
           "data-from": edge.from,
           "data-to": edge.to,
         });
@@ -352,99 +277,144 @@ export function featurePanel(actions: FeaturePanelActions) {
         layer.append(g);
       }
 
-      world.replaceChildren(layer);
+      world.replaceChildren();
 
-      // Aerial Command Banner above the feature topology.
+      // 1. Physical Folder Swimlane Boundaries behind everything (guaranteed non-overlapping!).
+      for (const lane of laid.lanes) {
+        const box = el("section", `evo-lane${lane.folder.isFinalFolder ? " final-folder" : ""}`);
+        box.style.left = `${lane.x}px`;
+        box.style.top = `${lane.y}px`;
+        box.style.width = `${lane.w}px`;
+        box.style.height = `${lane.h}px`;
+        const head = el("div", "evo-lane-head");
+        head.append(
+          icon("folder"),
+          el("span", "evo-lane-path", `${lane.folder.path}/`),
+          el(
+            "span",
+            "evo-lane-count",
+            `${lane.folder.moduleCount} ${lane.folder.moduleCount === 1 ? "file" : "files"}`,
+          ),
+        );
+        if (lane.folder.isFinalFolder) {
+          head.append(el("span", "evo-lane-final-tag", "FEATURE DESTINATION"));
+        }
+        box.append(head);
+        world.append(box);
+      }
+
+      // 2. Luminous SVG Supply Flow Wires on top of lanes, behind cards.
+      world.append(layer);
+
+      // 3. Eagle-Eye Feature Banner at top.
       const banner = el("div", "feature-banner");
-      banner.style.left = `${laid.bounds.x}px`;
-      banner.style.top = `${laid.bounds.y}px`;
-      banner.style.width = `${Math.max(520, laid.bounds.w)}px`;
+      banner.style.left = "0px";
+      banner.style.top = `${laid.bannerY}px`;
+      banner.style.width = `${laid.bounds.w}px`;
       const bTitle = el("div", "feature-banner-head");
       bTitle.append(
         icon("compass"),
-        el("h2", "", map.title),
-        el("span", "feature-banner-summary", map.summary),
+        el("h2", "", evo.title),
+        el("span", "feature-banner-summary", evo.summary),
       );
       const bGroups = el("div", "feature-banner-groups");
-      for (const gKey of map.groups) {
-        const gName = basename(gKey);
-        bGroups.append(el("span", `feature-district-pill ${category(gName)}`, gName));
-      }
-      if (map.gaps > 0) {
-        bGroups.append(
-          el(
-            "span",
-            "feature-gap-pill",
-            `${map.gaps} external/dynamic ${map.gaps === 1 ? "boundary" : "boundaries"}`,
-          ),
+      for (const f of evo.folders) {
+        const pill = el(
+          "span",
+          `feature-district-pill ${category(f.name)}`,
+          `${f.path}/ (${f.moduleCount})`,
         );
+        bGroups.append(pill);
+      }
+      if (evo.truncated) {
+        bGroups.append(el("span", "feature-gap-pill", "Showing closest 48 upstream modules"));
       }
       banner.append(bTitle, bGroups);
       world.append(banner);
 
-      laid.stages.forEach((placed, idx) => {
-        const { stage } = placed;
-        const gName = basename(stage.group);
+      // 4. Left-to-Right Evolution Column Progression Headers.
+      for (const col of laid.columns) {
+        const hdr = el("div", `evo-col-head${col.isFinal ? " final" : ""}`);
+        hdr.style.left = `${col.x}px`;
+        hdr.style.top = `${col.y}px`;
+        hdr.style.width = `${col.w}px`;
+        hdr.textContent = col.label;
+        world.append(hdr);
+      }
+
+      // 5. Evolution Module Cards (strictly left -> right, Final Feature furthest right!).
+      laid.modules.forEach((placed, idx) => {
+        const { mod } = placed;
+        const gName = basename(mod.group);
         const tone = category(gName);
-        const card = el("article", `feature-stage ${tone} role-${stage.role}`);
+        const stageClass =
+          mod.stage === "final"
+            ? "role-entry final-feature"
+            : mod.stage === "foundation"
+              ? "role-leaf"
+              : "role-orchestrator";
+        const card = el("article", `feature-stage ${tone} ${stageClass}`);
         card.style.left = `${placed.x}px`;
         card.style.top = `${placed.y}px`;
         card.style.width = `${placed.w}px`;
         card.style.height = `${placed.h}px`;
-        card.dataset["symbol"] = stage.symbolId;
-        card.dataset["enterKind"] = "function";
-        card.dataset["enterId"] = stage.symbolId;
-        card.dataset["enterLabel"] = `${stage.symbolName}()`;
+        card.dataset["module"] = mod.moduleId;
+        card.dataset["enterKind"] = "file";
+        card.dataset["enterId"] = mod.moduleId;
+        card.dataset["enterLabel"] = basename(mod.path);
         card.tabIndex = 0;
 
         const top = el("div", "feature-stage-top");
         top.append(
-          el("span", "stage-order", String(stage.order)),
-          el("span", `stage-role role-${stage.role}`, stageRoleLabel[stage.role]),
-          el("span", `stage-district ${tone}`, gName),
+          el("span", "stage-order", String(mod.order)),
+          el("span", `stage-role stage-${mod.stage}`, stageLabel[mod.stage]),
+          el("span", `stage-district ${tone}`, mod.roleLabel),
         );
 
-        const title = el("div", "feature-stage-name", `${stage.symbolName}()`);
-        title.title = `${stage.symbolName} in ${stage.modulePath}`;
-        const fileLine = el("div", "feature-stage-file", basename(stage.modulePath));
-        fileLine.title = stage.modulePath;
-        const desc = el("p", "feature-stage-story", stage.narrative);
-        desc.title = stage.narrative;
+        const title = el("div", "feature-stage-name", basename(mod.path));
+        title.title = mod.path;
+        const symLine = el(
+          "div",
+          "feature-stage-file",
+          mod.primarySymbols.length ? mod.primarySymbols.slice(0, 3).join(", ") : `${mod.folder}/`,
+        );
+        const desc = el("p", "feature-stage-story", mod.narrative);
+        desc.title = mod.narrative;
 
         const foot = el("div", "feature-stage-actions");
-        const metrics: string[] = [];
-        if (stage.branches) metrics.push(`${stage.branches} if`);
-        if (stage.calls.length) metrics.push(`${stage.calls.length} calls`);
-        if (stage.throws) metrics.push("throws");
-        foot.append(el("span", "stage-stats", metrics.join(" · ") || "direct"));
-        const logicBtn = button("Logic ↘", () => {}, "stage-logic");
+        const flowStats =
+          mod.stage === "final"
+            ? `${mod.importedFrom.length} direct inputs`
+            : `${mod.importedFrom.length} in · ${mod.providesTo.length} out`;
+        foot.append(el("span", "stage-stats", flowStats));
+        const logicBtn = button("Internals ↘", () => {}, "stage-logic");
         logicBtn.onclick = (e) => {
           e.stopPropagation();
           stopTour();
-          actions.openLogic(stage.moduleId, stage.symbolId);
+          actions.openFileLogic(mod.moduleId);
         };
         const codeBtn = button("Code", () => {}, "stage-code");
         codeBtn.onclick = (e) => {
           e.stopPropagation();
-          actions.inspectCode(stage.moduleId, stage.symbolId);
+          actions.inspectCode(mod.moduleId);
         };
         foot.append(logicBtn, codeBtn);
 
-        card.append(top, title, fileLine, desc, foot);
+        card.append(top, title, symLine, desc, foot);
         card.onclick = () => {
           stopTour();
-          highlightStage(idx, true);
+          highlightModule(idx, true);
         };
         card.ondblclick = (e) => {
           e.stopPropagation();
           stopTour();
-          actions.openLogic(stage.moduleId, stage.symbolId);
+          actions.openFileLogic(mod.moduleId);
         };
         card.onkeydown = (e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             stopTour();
-            highlightStage(idx, true);
+            highlightModule(idx, true);
           }
         };
         world.append(card);
@@ -456,7 +426,8 @@ export function featurePanel(actions: FeaturePanelActions) {
     updateTourBar();
   }
 
-  async function loadFeature(params: {
+  async function loadEvolution(params: {
+    readonly moduleId?: string;
     readonly entry?: string;
     readonly query?: string;
     readonly title?: string;
@@ -465,47 +436,73 @@ export function featurePanel(actions: FeaturePanelActions) {
     req?.abort();
     const controller = new AbortController();
     req = controller;
-    statusEl.textContent = "Mapping architectural flow…";
+    statusEl.textContent = "Tracing feature evolution…";
     try {
-      const map = await featureMapQuery(currentModel, params, controller.signal);
+      const evo = await featureEvolutionQuery(currentModel, params, controller.signal);
       if (controller.signal.aborted || !openState) return;
-      statusEl.textContent = map.summary;
+      statusEl.textContent = evo.summary;
       for (const item of listEl.querySelectorAll<HTMLButtonElement>(".feature-item")) {
-        item.classList.toggle("selected", item.dataset["entry"] === map.entry);
+        item.classList.toggle("selected", item.dataset["module"] === evo.rootModuleId);
       }
-      renderMap(map);
+      renderEvolution(evo);
     } catch (error) {
       if (controller.signal.aborted) return;
       statusEl.textContent = error instanceof Error ? error.message : "Could not map that feature.";
     }
   }
 
-  function renderCatalog(data: FeatureCatalog) {
+  function renderCatalog(items: readonly PlatformFeature[], filterTerm = "") {
     listEl.replaceChildren();
-    const workflows = data.features.filter((f) => f.source === "workflow");
-    const entries = data.features.filter((f) => f.source === "entry");
-    const appendGroup = (heading: string, items: typeof data.features) => {
-      if (!items.length) return;
-      listEl.append(el("h3", "feature-group-head", heading));
-      for (const item of items) {
+    const term = filterTerm.trim().toLowerCase();
+    const visible = term
+      ? items.filter(
+          (f) =>
+            f.title.toLowerCase().includes(term) ||
+            f.filePath.toLowerCase().includes(term) ||
+            f.summary.toLowerCase().includes(term),
+        )
+      : items;
+
+    const surfaces = visible.filter((f) => f.category === "surface");
+    const workflows = visible.filter((f) => f.category === "workflow");
+    const capabilities = visible.filter((f) => f.category === "capability");
+
+    const appendGroup = (heading: string, groupItems: readonly PlatformFeature[]) => {
+      if (!groupItems.length) return;
+      listEl.append(el("h3", "feature-group-head", `${heading} (${groupItems.length})`));
+      for (const item of groupItems) {
         const btn = el("button", "feature-item");
         btn.type = "button";
-        btn.dataset["entry"] = item.entry;
+        btn.dataset["module"] = item.moduleId;
+        if (activeEvo && activeEvo.rootModuleId === item.moduleId) btn.classList.add("selected");
         const head = el("div", "feature-item-head");
         head.append(
           el("span", "feature-item-title", item.title),
           el("span", `feature-item-pkg ${category(basename(item.group))}`, basename(item.group)),
         );
-        const sub = el("div", "feature-item-sub", item.summary);
+        const sub = el(
+          "div",
+          "feature-item-sub",
+          `${item.upstreamCount} upstream · ${item.folderCount} ${item.folderCount === 1 ? "folder" : "folders"} → ${basename(item.filePath)}`,
+        );
+        sub.title = item.summary;
         btn.append(head, sub);
-        btn.onclick = () => void loadFeature({ entry: item.entry, title: item.title });
+        btn.onclick = () =>
+          void loadEvolution({
+            moduleId: item.moduleId,
+            title: item.title,
+          });
         listEl.append(btn);
       }
     };
-    appendGroup("Key Workflows", workflows);
-    appendGroup("Entry Points & Core Hubs", entries);
-    if (!data.features.length) {
-      listEl.append(el("p", "feature-empty", "Type any function or file name above to map it."));
+
+    appendGroup("Platform Features", surfaces);
+    appendGroup("Workflows", workflows);
+    appendGroup("Core Capabilities", capabilities);
+    if (!visible.length) {
+      listEl.append(
+        el("p", "feature-empty", "Press Enter or click Map to trace any file or symbol."),
+      );
     }
   }
 
@@ -515,7 +512,7 @@ export function featurePanel(actions: FeaturePanelActions) {
     panel.hidden = false;
     toggle.setAttribute("aria-pressed", "true");
     workspace.classList.add("feature-mode");
-    statusEl.textContent = "Discovering features…";
+    statusEl.textContent = "Discovering platform features…";
     if (input instanceof HTMLInputElement) input.value = "";
 
     req?.abort();
@@ -528,17 +525,17 @@ export function featurePanel(actions: FeaturePanelActions) {
           : await featuresCatalog(model, controller.signal);
       if (controller.signal.aborted || !openState) return;
       catalog = data;
-      renderCatalog(data);
+      renderCatalog(data.features);
       const first = data.features[0];
       if (first) {
-        await loadFeature({ entry: first.entry, title: first.title });
+        await loadEvolution({ moduleId: first.moduleId, title: first.title });
       } else {
-        statusEl.textContent = "Search any function or topic to map its flow.";
+        statusEl.textContent = "Type any feature or file name to map its evolution.";
       }
     } catch (error) {
       if (controller.signal.aborted) return;
       statusEl.textContent =
-        error instanceof Error ? error.message : "Could not load feature catalog.";
+        error instanceof Error ? error.message : "Could not load platform features.";
     }
   }
 
@@ -547,8 +544,8 @@ export function featurePanel(actions: FeaturePanelActions) {
     req?.abort();
     stopTour();
     openState = false;
-    activeMap = undefined;
-    placedStages = [];
+    activeEvo = undefined;
+    placedModules = [];
     panel.hidden = true;
     tourBar.hidden = true;
     toggle.setAttribute("aria-pressed", "false");
@@ -560,11 +557,14 @@ export function featurePanel(actions: FeaturePanelActions) {
     if (!(input instanceof HTMLInputElement)) return;
     const term = input.value.trim();
     if (!term) return;
-    void loadFeature({ query: term });
+    void loadEvolution({ query: term });
   }
 
   runBtn.onclick = submitQuery;
   if (input instanceof HTMLInputElement) {
+    input.oninput = () => {
+      if (catalog) renderCatalog(catalog.features, input.value);
+    };
     input.onkeydown = (e) => {
       if (e.key === "Enter") {
         e.preventDefault();

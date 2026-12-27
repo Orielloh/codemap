@@ -637,7 +637,8 @@ export function diagram(actions: Actions) {
       (e.target instanceof Element &&
         (e.target.classList.contains("world-region") ||
           e.target.classList.contains("world-parent-frame") ||
-          e.target.classList.contains("folder-boundary")));
+          e.target.classList.contains("folder-boundary") ||
+          e.target.classList.contains("evo-lane")));
     if (e.button !== 0 || !panSurface) return;
     viewport.setPointerCapture(e.pointerId);
     drag = { origin: { x: e.clientX, y: e.clientY }, initial: offset, moved: false };

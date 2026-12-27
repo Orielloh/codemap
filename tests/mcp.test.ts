@@ -181,11 +181,13 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
       counts: { modules: number };
       folders: { path: string; cohesion: number | null }[];
       misplacedModules: unknown[];
+      platformFeatures: { title: string }[];
     }>(4);
     assert.equal(overview.counts.modules, 2);
     assert.equal(overview.folders[0]?.path, ".");
     assert.equal(overview.folders[0]?.cohesion, 100);
     assert.deepEqual(overview.misplacedModules, []);
+    assert.ok(overview.platformFeatures.length >= 1);
 
     const search = structuredOf<{ matches: { id: string }[] }>(5);
     assert.equal(search.matches[0]?.id, "module:fixture/pricing.ts#price");
@@ -226,11 +228,28 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
 
     assert.equal(resultOf(10)["isError"], true);
 
-    const fmap = structuredOf<{ title: string; stages: { symbolName: string }[] }>(12);
+    const fmap = structuredOf<{
+      title: string;
+      stages: { symbolName: string }[];
+      evolution: {
+        rootPath: string;
+        maxLayer: number;
+        modules: { path: string; layer: number; stage: string }[];
+      };
+    }>(12);
     assert.equal(fmap.title, "Checkout");
     assert.deepEqual(
       fmap.stages.map((s) => s.symbolName),
       ["checkout", "price"],
+    );
+    assert.equal(fmap.evolution.rootPath, "checkout.ts");
+    assert.equal(fmap.evolution.maxLayer, 1);
+    assert.deepEqual(
+      fmap.evolution.modules.map((m) => [m.path, m.layer, m.stage]),
+      [
+        ["pricing.ts", 0, "foundation"],
+        ["checkout.ts", 1, "final"],
+      ],
     );
 
     const methodNotFound = byId.get(11)?.["error"] as { code: number } | undefined;

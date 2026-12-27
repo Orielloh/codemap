@@ -169,13 +169,13 @@ const features = featurePanel({
   fit() {
     canvas.fit();
   },
-  openLogic(fileId, symbolId) {
-    void openFunctionDepth(fileId, symbolId);
+  openFileLogic(fileId) {
+    void openFileDepth(fileId);
   },
-  inspectCode(fileId, symbolId) {
+  inspectCode(fileId) {
     if (!graph) return;
     const file = graph.files.get(fileId);
-    if (file) panel.inspect(graph, file, symbolId);
+    if (file) panel.inspect(graph, file);
   },
   onExit() {
     panel.close();

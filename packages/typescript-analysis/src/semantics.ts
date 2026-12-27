@@ -1,9 +1,11 @@
 import {
   analyzeArchitectureIntent,
   analyzeFolderBoundaries,
+  buildFeatureEvolution,
   buildFeatureMap,
   buildLogicDiagram,
   diagnose,
+  discoverPlatformFeatures,
   type ProjectIndex,
   type TraceQuery,
   traceFunctions,
@@ -191,51 +193,59 @@ export function semanticQueries(
   function featureCatalog(signal?: AbortSignal) {
     const report = diagnostics(signal);
     const arch = analyzeArchitectureIntent(index, report);
-    const items: {
-      readonly title: string;
-      readonly entry: string;
-      readonly file: string;
-      readonly group: string;
-      readonly source: "workflow" | "entry";
-      readonly summary: string;
-    }[] = [];
-    const used = new Set<string>();
-    for (const wf of report.workflows) {
-      if (!wf.entry || !bodies.has(wf.entry)) continue;
-      const modId = wf.entry.slice(0, wf.entry.indexOf("#"));
-      const mod = index.modules.find((m) => m.id === modId);
-      used.add(wf.entry);
-      items.push({
-        title: wf.name,
-        entry: wf.entry,
-        file: mod?.path ?? modId,
-        group: arch.modules[modId]?.group ?? ".",
-        source: "workflow",
-        summary: `${wf.symbols.length} functions across this workflow`,
-      });
+    const features = discoverPlatformFeatures(index, arch, report);
+    return { repository, revision, analyzer, intent: arch, features };
+  }
+  function featureEvolution(
+    options: {
+      readonly moduleId?: string;
+      readonly entry?: string;
+      readonly query?: string;
+      readonly title?: string;
+    },
+    signal?: AbortSignal,
+  ) {
+    const report = diagnostics(signal);
+    const arch = analyzeArchitectureIntent(index, report);
+    const byId = new Map(index.modules.map((m) => [m.id, m]));
+    let rootModuleId = options.moduleId;
+    let title = options.title;
+
+    if (!rootModuleId && options.entry) {
+      const hash = options.entry.indexOf("#");
+      const candidateId = hash >= 0 ? options.entry.slice(0, hash) : options.entry;
+      if (byId.has(candidateId)) rootModuleId = candidateId;
     }
-    const rankedMods = Object.values(arch.modules)
-      .filter((m) => m.role === "entry-point" || m.role === "main-export" || m.role === "core-hub")
-      .sort((a, b) => b.importance - a.importance);
-    for (const modInfo of rankedMods) {
-      if (items.length >= 24) break;
-      const mod = index.modules.find((m) => m.id === modInfo.id);
-      if (!mod) continue;
-      for (const sym of mod.symbols) {
-        if (!bodies.has(sym.id) || used.has(sym.id)) continue;
-        used.add(sym.id);
-        items.push({
-          title: `${sym.name}()`,
-          entry: sym.id,
-          file: mod.path,
-          group: modInfo.group,
-          source: "entry",
-          summary: modInfo.intent,
-        });
-        break;
+
+    if (!rootModuleId && options.query) {
+      const term = options.query.trim().toLowerCase();
+      if (!term) throw new AnalysisInputError("Provide a feature query or module ID.");
+      const catalog = discoverPlatformFeatures(index, arch, report);
+      const exactTitle = catalog.find((f) => f.title.toLowerCase() === term);
+      const titleHit =
+        exactTitle ??
+        catalog.find(
+          (f) => f.title.toLowerCase().includes(term) || f.filePath.toLowerCase().includes(term),
+        );
+      if (titleHit) {
+        rootModuleId = titleHit.moduleId;
+        title ??= titleHit.title;
+      } else {
+        const modMatch =
+          index.modules.find((m) => m.path.toLowerCase() === term) ??
+          index.modules.find((m) => m.path.toLowerCase().includes(term)) ??
+          index.modules.find((m) => m.symbols.some((s) => s.name.toLowerCase().includes(term)));
+        if (!modMatch) {
+          throw new AnalysisInputError(`No feature or module found matching "${options.query}".`);
+        }
+        rootModuleId = modMatch.id;
       }
     }
-    return { repository, revision, analyzer, intent: arch, features: items };
+
+    if (!rootModuleId || !byId.has(rootModuleId)) {
+      throw new AnalysisInputError("Unknown feature module.");
+    }
+    return buildFeatureEvolution(index, rootModuleId, arch, title);
   }
   function featureMap(
     options: { readonly entry?: string; readonly query?: string; readonly title?: string },
@@ -292,6 +302,7 @@ export function semanticQueries(
     intent,
     folders,
     featureCatalog,
+    featureEvolution,
     featureMap,
   };
 }

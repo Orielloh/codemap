@@ -3,10 +3,12 @@ import { test } from "node:test";
 import {
   analyzeArchitectureIntent,
   analyzeFolderBoundaries,
+  buildFeatureEvolution,
   buildFeatureMap,
   buildLogicDiagram,
   createSnapshot,
   type DependencyDeclaration,
+  discoverPlatformFeatures,
   type ProjectIndex,
   type Step,
 } from "@codemap/air";
@@ -394,4 +396,147 @@ test("analyzeFolderBoundaries measures cohesion and flags misplaced modules with
   assert.match(candidate?.reason ?? "", /Consider moving to src\/billing/);
   // Tests are never flagged as misplaced.
   assert.equal(report.misplacedByModule["module:shop/tests/billing.test.ts"], undefined);
+});
+
+test("discoverPlatformFeatures and buildFeatureEvolution trace cumulative imports left-to-right into the final feature", () => {
+  const index: ProjectIndex = {
+    repository: "platform",
+    revision: "rev-evo",
+    analyzer: "test",
+    schemaVersion: 2,
+    scope: "typescript-project",
+    evidence: "static",
+    config: "tsconfig.json",
+    modules: [
+      {
+        id: "module:platform/packages/core/src/types.ts",
+        path: "packages/core/src/types.ts",
+        config: "packages/core/tsconfig.json",
+        length: 50,
+        symbols: [
+          {
+            id: "module:platform/packages/core/src/types.ts#Order",
+            name: "Order",
+            declarations: [],
+          },
+        ],
+        exports: [{ name: "Order", target: "module:platform/packages/core/src/types.ts#Order" }],
+        references: [],
+        dependencies: [],
+      },
+      {
+        id: "module:platform/packages/billing/src/pricing.ts",
+        path: "packages/billing/src/pricing.ts",
+        config: "packages/billing/tsconfig.json",
+        length: 70,
+        symbols: [
+          {
+            id: "module:platform/packages/billing/src/pricing.ts#calc",
+            name: "calc",
+            declarations: [],
+          },
+        ],
+        exports: [{ name: "calc", target: "module:platform/packages/billing/src/pricing.ts#calc" }],
+        references: [],
+        dependencies: [
+          {
+            id: "e1",
+            kind: "import",
+            typeOnly: true,
+            specifier: "@platform/core",
+            target: "module:platform/packages/core/src/types.ts",
+            range: { start: 0, end: 20 },
+            bindings: [],
+          },
+        ],
+      },
+      {
+        id: "module:platform/apps/web/src/checkout-panel.ts",
+        path: "apps/web/src/checkout-panel.ts",
+        config: "apps/web/tsconfig.json",
+        length: 90,
+        symbols: [
+          {
+            id: "module:platform/apps/web/src/checkout-panel.ts#renderCheckout",
+            name: "renderCheckout",
+            declarations: [],
+          },
+        ],
+        exports: [
+          {
+            name: "renderCheckout",
+            target: "module:platform/apps/web/src/checkout-panel.ts#renderCheckout",
+          },
+        ],
+        references: [],
+        dependencies: [
+          {
+            id: "e2",
+            kind: "import",
+            typeOnly: false,
+            specifier: "@platform/billing",
+            target: "module:platform/packages/billing/src/pricing.ts",
+            range: { start: 0, end: 20 },
+            bindings: [],
+          },
+          {
+            id: "e3",
+            kind: "import",
+            typeOnly: true,
+            specifier: "@platform/core",
+            target: "module:platform/packages/core/src/types.ts",
+            range: { start: 21, end: 40 },
+            bindings: [],
+          },
+        ],
+      },
+      {
+        id: "module:platform/apps/web/src/index.ts",
+        path: "apps/web/src/index.ts",
+        config: "apps/web/tsconfig.json",
+        length: 60,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [
+          {
+            id: "e4",
+            kind: "import",
+            typeOnly: false,
+            specifier: "./checkout-panel.js",
+            target: "module:platform/apps/web/src/checkout-panel.ts",
+            range: { start: 0, end: 20 },
+            bindings: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  const intent = analyzeArchitectureIntent(index);
+  const catalog = discoverPlatformFeatures(index, intent);
+  const checkoutFeat = catalog.find((f) => f.filePath === "apps/web/src/checkout-panel.ts");
+  assert.ok(checkoutFeat);
+  assert.equal(checkoutFeat.title, "Checkout Panel");
+  assert.equal(checkoutFeat.category, "surface");
+  assert.equal(checkoutFeat.upstreamCount, 2);
+  assert.equal(checkoutFeat.folderCount, 3);
+
+  const evo = buildFeatureEvolution(index, checkoutFeat.moduleId, intent, checkoutFeat.title);
+  assert.equal(evo.maxLayer, 2);
+  assert.equal(evo.modules.length, 3);
+  const byPath = new Map(evo.modules.map((m) => [m.path, m]));
+  // Strict left-to-right ordering: foundation (0) -> pricing (1) -> final checkout-panel (2).
+  assert.equal(byPath.get("packages/core/src/types.ts")?.layer, 0);
+  assert.equal(byPath.get("packages/core/src/types.ts")?.stage, "foundation");
+  assert.equal(byPath.get("packages/billing/src/pricing.ts")?.layer, 1);
+  assert.equal(byPath.get("packages/billing/src/pricing.ts")?.stage, "evolution");
+  assert.equal(byPath.get("apps/web/src/checkout-panel.ts")?.layer, 2);
+  assert.equal(byPath.get("apps/web/src/checkout-panel.ts")?.stage, "final");
+  // Every edge flows provider -> consumer (left to right).
+  for (const edge of evo.edges) {
+    const fromLayer = evo.modules.find((m) => m.moduleId === edge.from)?.layer ?? -1;
+    const toLayer = evo.modules.find((m) => m.moduleId === edge.to)?.layer ?? -1;
+    assert.ok(fromLayer < toLayer, "Evolution edges must flow left to right");
+  }
 });

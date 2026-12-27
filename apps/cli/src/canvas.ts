@@ -110,6 +110,7 @@ const server = createServer((req, res) => {
       path === "/diagnostics" ||
       path === "/file-logic" ||
       path === "/features" ||
+      path === "/feature-evolution" ||
       path === "/feature-map"
     ) {
       if (!current || current.revision !== url.searchParams.get("revision"))
@@ -121,6 +122,20 @@ const server = createServer((req, res) => {
       if (path === "/features") {
         current.features ??= JSON.stringify(current.analysis.featureCatalog());
         return send(200, current.features, "application/json");
+      }
+      if (path === "/feature-evolution") {
+        const moduleId = url.searchParams.get("module");
+        const entry = url.searchParams.get("entry");
+        const query = url.searchParams.get("query");
+        const title = url.searchParams.get("title");
+        if (!moduleId && !entry && !query) return send(400, "Expected a module, entry, or query.");
+        const evo = current.analysis.featureEvolution({
+          ...(moduleId ? { moduleId } : {}),
+          ...(entry ? { entry } : {}),
+          ...(query ? { query } : {}),
+          ...(title ? { title } : {}),
+        });
+        return send(200, JSON.stringify(evo), "application/json");
       }
       if (path === "/feature-map") {
         const entry = url.searchParams.get("entry");

@@ -188,7 +188,7 @@ export const mcpTools = [
   {
     name: "codemap_feature_map",
     description:
-      "Map out an architectural feature end-to-end by workflow name, topic keyword, or symbol entry: ordered stages from entry to leaf functions, cross-package flow edges, and plain-English narrative steps.",
+      "Map out an architectural feature by feature name, workflow name, module path, or symbol entry: returns the strict left-to-right cumulative Feature Evolution (foundations -> intermediate modules -> final feature module across folders) plus function call stages when traceable.",
     inputSchema: {
       type: "object",
       properties: {
@@ -196,9 +196,14 @@ export const mcpTools = [
           type: "string",
           description: "Feature or workflow name, file keyword, or function name to map.",
         },
+        module: {
+          type: "string",
+          description:
+            "Relative file path or canonical module ID of the culminating feature module.",
+        },
         entry: {
           type: "string",
-          description: "Exact canonical symbol ID to start from (alternative to query).",
+          description: "Exact canonical symbol ID to trace (alternative to module/query).",
         },
         title: {
           type: "string",
@@ -274,6 +279,7 @@ function handleOverview(analysis: Analysis, args: Record<string, unknown>) {
   const { index } = analysis;
   const arch = analysis.intent();
   const folderReport = analysis.folders();
+  const catalog = analysis.featureCatalog();
   const byId = new Map(index.modules.map((m) => [m.id, m]));
   const groups = new Map<
     string,
@@ -367,6 +373,15 @@ function handleOverview(analysis: Analysis, args: Record<string, unknown>) {
       };
     }),
     misplacedModules: folderReport.misplaced.slice(0, 30),
+    platformFeatures: catalog.features.slice(0, limit).map((f) => ({
+      title: f.title,
+      category: f.category,
+      filePath: f.filePath,
+      folder: f.folder,
+      upstreamCount: f.upstreamCount,
+      folderCount: f.folderCount,
+      summary: f.summary,
+    })),
     interGroupDependencies: allEdges.slice(0, 200),
     externalPackages: externals.slice(0, 50),
     truncated:
@@ -853,13 +868,50 @@ export function createMcpHandler(
             break;
           case "codemap_feature_map": {
             const query = readOptionalString(args, "query");
+            const moduleRef = readOptionalString(args, "module");
             const entry = readOptionalString(args, "entry");
             const title = readOptionalString(args, "title");
-            data = analysis.featureMap({
-              ...(query !== undefined ? { query } : {}),
+            const resolvedMod = moduleRef
+              ? findModule(analysis.index.modules, moduleRef)
+              : undefined;
+            if (moduleRef && !resolvedMod) {
+              throw new AnalysisInputError(`Module not found in index: ${moduleRef}`);
+            }
+            const evolution = analysis.featureEvolution({
+              ...(resolvedMod ? { moduleId: resolvedMod.id } : {}),
               ...(entry !== undefined ? { entry } : {}),
+              ...(query !== undefined ? { query } : {}),
               ...(title !== undefined ? { title } : {}),
             });
+            let callMap: ReturnType<Analysis["featureMap"]> | undefined;
+            try {
+              if (entry !== undefined || query !== undefined) {
+                callMap = analysis.featureMap({
+                  ...(query !== undefined ? { query } : {}),
+                  ...(entry !== undefined ? { entry } : {}),
+                  ...(title !== undefined ? { title } : {}),
+                });
+              }
+            } catch {
+              // Module-level evolution still succeeds even if the root module has no traceable single entry function.
+            }
+            data = {
+              ...(callMap ?? {
+                repository: evolution.repository,
+                revision: evolution.revision,
+                analyzer: evolution.analyzer,
+                evidence: evolution.evidence,
+                title: evolution.title,
+                entry: evolution.rootModuleId,
+                truncated: evolution.truncated,
+                gaps: 0,
+                summary: evolution.summary,
+                groups: [...new Set(evolution.modules.map((m) => m.group))],
+                stages: [],
+                edges: [],
+              }),
+              evolution,
+            };
             break;
           }
           default:

@@ -1,4 +1,12 @@
-import type { FolderBoundary, LogicDiagram, LogicEdge, LogicNode } from "@codemap/air";
+import type {
+  FeatureEvolution,
+  FeatureEvolutionFolder,
+  FeatureEvolutionModule,
+  FolderBoundary,
+  LogicDiagram,
+  LogicEdge,
+  LogicNode,
+} from "@codemap/air";
 import type { Box, Graph } from "./graph.js";
 
 export interface PlacedLogicNode {
@@ -444,5 +452,147 @@ export function layoutWorldRegions(graph: Graph): {
     parentFrames,
     fileBoxes,
     bounds: { x: 0, y: 0, w: Math.max(400, maxX), h: Math.max(300, maxY) },
+  };
+}
+
+export interface PlacedEvolutionModule {
+  readonly mod: FeatureEvolutionModule;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+export interface PlacedEvolutionLane {
+  readonly folder: FeatureEvolutionFolder;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+export interface PlacedEvolutionColumn {
+  readonly layer: number;
+  readonly label: string;
+  readonly isFinal: boolean;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+}
+
+export interface FeatureEvolutionLayout {
+  readonly columns: readonly PlacedEvolutionColumn[];
+  readonly lanes: readonly PlacedEvolutionLane[];
+  readonly modules: readonly PlacedEvolutionModule[];
+  readonly byId: ReadonlyMap<string, PlacedEvolutionModule>;
+  readonly bannerY: number;
+  readonly bounds: {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+    readonly h: number;
+  };
+}
+
+/**
+ * Lays out a cumulative Feature Evolution as a guaranteed non-overlapping
+ * Folder-Swimlane x Evolution-Layer matrix:
+ * - X-axis (left -> right): Foundations (layer 0) -> Evolution layers -> Final Feature (maxLayer).
+ * - Y-axis (horizontal bands): Physical Folder Boundaries showing where imports originate.
+ */
+export function layoutFeatureEvolution(evolution: FeatureEvolution): FeatureEvolutionLayout {
+  const cardW = 284;
+  const cardH = 152;
+  const colGap = 114;
+  const rowGap = 24;
+  const lanePadX = 24;
+  const laneHeaderH = 44;
+  const lanePadBottom = 22;
+  const laneGap = 28;
+  const colHeaderH = 38;
+  const bannerH = 88;
+  const bannerGap = 20;
+
+  const colCount = Math.max(1, evolution.maxLayer + 1);
+  const totalLaneW = lanePadX * 2 + colCount * cardW + (colCount - 1) * colGap;
+
+  const columns: PlacedEvolutionColumn[] = [];
+  const colHeaderY = bannerH + bannerGap;
+  for (let layer = 0; layer < colCount; layer++) {
+    const isFinal = layer === evolution.maxLayer;
+    const label =
+      colCount === 1
+        ? "★ Final Feature"
+        : isFinal
+          ? "★ Final Feature"
+          : layer === 0
+            ? "1. Foundations"
+            : `${layer + 1}. Evolution`;
+    columns.push({
+      layer,
+      label,
+      isFinal,
+      x: lanePadX + layer * (cardW + colGap),
+      y: colHeaderY,
+      w: cardW,
+    });
+  }
+
+  // Group modules by (folder, layer).
+  const cells = new Map<string, FeatureEvolutionModule[]>();
+  for (const mod of evolution.modules) {
+    const key = `${mod.folder}\0${mod.layer}`;
+    const list = cells.get(key) ?? [];
+    list.push(mod);
+    cells.set(key, list);
+  }
+
+  const lanes: PlacedEvolutionLane[] = [];
+  const modules: PlacedEvolutionModule[] = [];
+  const byId = new Map<string, PlacedEvolutionModule>();
+  let yCursor = colHeaderY + colHeaderH + 10;
+
+  for (const folder of evolution.folders) {
+    let maxInCell = 1;
+    for (let layer = 0; layer < colCount; layer++) {
+      const count = cells.get(`${folder.path}\0${layer}`)?.length ?? 0;
+      maxInCell = Math.max(maxInCell, count);
+    }
+    const laneH =
+      laneHeaderH + maxInCell * cardH + Math.max(0, maxInCell - 1) * rowGap + lanePadBottom;
+    const laneY = yCursor;
+    lanes.push({ folder, x: 0, y: laneY, w: totalLaneW, h: laneH });
+
+    const contentH = laneH - laneHeaderH - lanePadBottom;
+    for (let layer = 0; layer < colCount; layer++) {
+      const list = cells.get(`${folder.path}\0${layer}`) ?? [];
+      if (!list.length) continue;
+      const stackH = list.length * cardH + (list.length - 1) * rowGap;
+      let cy = laneY + laneHeaderH + (contentH - stackH) / 2;
+      const cx = lanePadX + layer * (cardW + colGap);
+      for (const mod of list) {
+        const placed: PlacedEvolutionModule = { mod, x: cx, y: cy, w: cardW, h: cardH };
+        modules.push(placed);
+        byId.set(mod.moduleId, placed);
+        cy += cardH + rowGap;
+      }
+    }
+
+    yCursor += laneH + laneGap;
+  }
+
+  const totalH = Math.max(320, yCursor - laneGap + 24);
+  return {
+    columns,
+    lanes,
+    modules,
+    byId,
+    bannerY: 0,
+    bounds: {
+      x: 0,
+      y: 0,
+      w: Math.max(580, totalLaneW),
+      h: totalH,
+    },
   };
 }

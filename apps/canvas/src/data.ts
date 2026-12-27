@@ -1,8 +1,10 @@
 import type {
   ArchitectureIntent,
+  FeatureEvolution,
   FeatureMap,
   FunctionTrace,
   LogicDiagram,
+  PlatformFeature,
   ProjectIndex,
   Step,
   TraceQuery,
@@ -302,21 +304,12 @@ export async function fileLogic(
   return value;
 }
 
-export interface FeatureCatalogItem {
-  readonly title: string;
-  readonly entry: string;
-  readonly file: string;
-  readonly group: string;
-  readonly source: "workflow" | "entry";
-  readonly summary: string;
-}
-
 export interface FeatureCatalog {
   readonly repository: string;
   readonly revision: string;
   readonly analyzer: string;
   readonly intent: ArchitectureIntent;
-  readonly features: readonly FeatureCatalogItem[];
+  readonly features: readonly PlatformFeature[];
 }
 
 function validFeatureCatalog(value: unknown, model: Graph): value is FeatureCatalog {
@@ -332,11 +325,17 @@ function validFeatureCatalog(value: unknown, model: Graph): value is FeatureCata
     collection(
       value["features"],
       (item) =>
+        typeof item["id"] === "string" &&
         typeof item["title"] === "string" &&
-        typeof item["entry"] === "string" &&
-        typeof item["file"] === "string" &&
+        (item["category"] === "surface" ||
+          item["category"] === "workflow" ||
+          item["category"] === "capability") &&
+        typeof item["moduleId"] === "string" &&
+        typeof item["filePath"] === "string" &&
+        typeof item["folder"] === "string" &&
         typeof item["group"] === "string" &&
-        (item["source"] === "workflow" || item["source"] === "entry") &&
+        typeof item["upstreamCount"] === "number" &&
+        typeof item["folderCount"] === "number" &&
         typeof item["summary"] === "string",
     )
   );
@@ -347,6 +346,81 @@ export async function featuresCatalog(model: Graph, signal: AbortSignal): Promis
   const value: unknown = await response.json();
   if (!validFeatureCatalog(value, model)) {
     throw new Error("Feature catalog does not match the current revision.");
+  }
+  return value;
+}
+
+function validFeatureEvolution(value: unknown, model: Graph): value is FeatureEvolution {
+  if (!record(value)) return false;
+  const { index } = model;
+  return (
+    value["repository"] === index.repository &&
+    value["revision"] === index.revision &&
+    value["analyzer"] === index.analyzer &&
+    value["evidence"] === "static" &&
+    typeof value["title"] === "string" &&
+    typeof value["rootModuleId"] === "string" &&
+    typeof value["rootPath"] === "string" &&
+    typeof value["maxLayer"] === "number" &&
+    typeof value["truncated"] === "boolean" &&
+    typeof value["summary"] === "string" &&
+    collection(
+      value["folders"],
+      (f) =>
+        typeof f["path"] === "string" &&
+        typeof f["name"] === "string" &&
+        typeof f["moduleCount"] === "number" &&
+        typeof f["minLayer"] === "number" &&
+        typeof f["maxLayer"] === "number" &&
+        typeof f["isFinalFolder"] === "boolean",
+    ) &&
+    collection(
+      value["modules"],
+      (m) =>
+        typeof m["order"] === "number" &&
+        typeof m["layer"] === "number" &&
+        (m["stage"] === "foundation" || m["stage"] === "evolution" || m["stage"] === "final") &&
+        typeof m["moduleId"] === "string" &&
+        typeof m["path"] === "string" &&
+        typeof m["folder"] === "string" &&
+        typeof m["group"] === "string" &&
+        typeof m["roleLabel"] === "string" &&
+        strings(m["primarySymbols"]) &&
+        strings(m["importedFrom"]) &&
+        strings(m["providesTo"]) &&
+        typeof m["narrative"] === "string",
+    ) &&
+    collection(
+      value["edges"],
+      (e) =>
+        typeof e["from"] === "string" &&
+        typeof e["to"] === "string" &&
+        typeof e["count"] === "number" &&
+        (e["kind"] === "import" || e["kind"] === "re-export" || e["kind"] === "mixed") &&
+        typeof e["crossFolder"] === "boolean",
+    )
+  );
+}
+
+export async function featureEvolutionQuery(
+  model: Graph,
+  params: {
+    readonly moduleId?: string;
+    readonly entry?: string;
+    readonly query?: string;
+    readonly title?: string;
+  },
+  signal: AbortSignal,
+): Promise<FeatureEvolution> {
+  const qs: Record<string, string> = { revision: model.index.revision };
+  if (params.moduleId) qs["module"] = params.moduleId;
+  if (params.entry) qs["entry"] = params.entry;
+  if (params.query) qs["query"] = params.query;
+  if (params.title) qs["title"] = params.title;
+  const response = await request("feature-evolution", qs, signal);
+  const value: unknown = await response.json();
+  if (!validFeatureEvolution(value, model)) {
+    throw new Error("Feature evolution does not match the current revision.");
   }
   return value;
 }
