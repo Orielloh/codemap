@@ -1,4 +1,6 @@
 import {
+  analyzeArchitectureIntent,
+  buildFeatureMap,
   buildLogicDiagram,
   diagnose,
   type ProjectIndex,
@@ -179,5 +181,112 @@ export function semanticQueries(
       internalEdges: [...internalEdges.values()],
     };
   }
-  return { functions: [...bodies.keys()], trace, diagnostics, fileLogic };
+  function intent(signal?: AbortSignal) {
+    return analyzeArchitectureIntent(index, diagnostics(signal));
+  }
+  function featureCatalog(signal?: AbortSignal) {
+    const report = diagnostics(signal);
+    const arch = analyzeArchitectureIntent(index, report);
+    const items: {
+      readonly title: string;
+      readonly entry: string;
+      readonly file: string;
+      readonly group: string;
+      readonly source: "workflow" | "entry";
+      readonly summary: string;
+    }[] = [];
+    const used = new Set<string>();
+    for (const wf of report.workflows) {
+      if (!wf.entry || !bodies.has(wf.entry)) continue;
+      const modId = wf.entry.slice(0, wf.entry.indexOf("#"));
+      const mod = index.modules.find((m) => m.id === modId);
+      used.add(wf.entry);
+      items.push({
+        title: wf.name,
+        entry: wf.entry,
+        file: mod?.path ?? modId,
+        group: arch.modules[modId]?.group ?? ".",
+        source: "workflow",
+        summary: `${wf.symbols.length} functions across this workflow`,
+      });
+    }
+    const rankedMods = Object.values(arch.modules)
+      .filter((m) => m.role === "entry-point" || m.role === "main-export" || m.role === "core-hub")
+      .sort((a, b) => b.importance - a.importance);
+    for (const modInfo of rankedMods) {
+      if (items.length >= 24) break;
+      const mod = index.modules.find((m) => m.id === modInfo.id);
+      if (!mod) continue;
+      for (const sym of mod.symbols) {
+        if (!bodies.has(sym.id) || used.has(sym.id)) continue;
+        used.add(sym.id);
+        items.push({
+          title: `${sym.name}()`,
+          entry: sym.id,
+          file: mod.path,
+          group: modInfo.group,
+          source: "entry",
+          summary: modInfo.intent,
+        });
+        break;
+      }
+    }
+    return { repository, revision, analyzer, intent: arch, features: items };
+  }
+  function featureMap(
+    options: { readonly entry?: string; readonly query?: string; readonly title?: string },
+    signal?: AbortSignal,
+  ) {
+    const report = diagnostics(signal);
+    const arch = analyzeArchitectureIntent(index, report);
+    let entry = options.entry;
+    let title = options.title;
+    if (!entry && options.query) {
+      const term = options.query.trim().toLowerCase();
+      if (!term) throw new AnalysisInputError("Provide a feature query or symbol entry.");
+      const wfMatch = report.workflows.find(
+        (w) => w.entry && bodies.has(w.entry) && w.name.toLowerCase().includes(term),
+      );
+      if (wfMatch?.entry) {
+        entry = wfMatch.entry;
+        title ??= wfMatch.name;
+      } else {
+        let best: { id: string; score: number; label: string } | undefined;
+        for (const mod of index.modules) {
+          const modInfo = arch.modules[mod.id];
+          const baseScore = modInfo ? modInfo.importance : 0;
+          const fileHits = mod.path.toLowerCase().includes(term);
+          for (const sym of mod.symbols) {
+            if (!bodies.has(sym.id)) continue;
+            const symLower = sym.name.toLowerCase();
+            if (!fileHits && !symLower.includes(term)) continue;
+            const score =
+              (symLower === term ? 200 : symLower.includes(term) ? 100 : 30) + baseScore;
+            if (!best || score > best.score) {
+              best = { id: sym.id, score, label: `${sym.name}()` };
+            }
+          }
+        }
+        if (!best) {
+          throw new AnalysisInputError(`No traceable feature found matching "${options.query}".`);
+        }
+        entry = best.id;
+        title ??= best.label;
+      }
+    }
+    if (!entry || !bodies.has(entry)) {
+      throw new AnalysisInputError("Unknown or unsupported feature entry.");
+    }
+    const forward = trace({ entry, direction: "forward" }, signal);
+    return buildFeatureMap(index, forward, arch, title);
+  }
+  return {
+    functions: [...bodies.keys()],
+    trace,
+    diagnostics,
+    fileLogic,
+    intent,
+    featureCatalog,
+    featureMap,
+  };
 }

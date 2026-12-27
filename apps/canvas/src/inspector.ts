@@ -126,16 +126,17 @@ export function inspector(
     const card = el("div", "relationship");
     const tag = d.kind === "re-export" ? "Re-export" : d.typeOnly ? "Type import" : "Import";
     const row = el("div", "rel-route");
-    const fromBtn = button(basename(from.path), () => inspect(graph, from), "link");
-    fromBtn.title = from.path;
-    const toNode = to
+    const providerNode = to
       ? (() => {
           const btn = button(basename(to.path), () => inspect(graph, to), "link");
           btn.title = to.path;
           return btn;
         })()
       : el("span", "gap", `${d.specifier} · ${classifySpecifier(d.specifier)}`);
-    row.append(fromBtn, icon("arrow"), toNode);
+    const consumerBtn = button(basename(from.path), () => inspect(graph, from), "link");
+    consumerBtn.title = from.path;
+    const verb = d.kind === "re-export" ? "re-exported by" : "imported into";
+    row.append(providerNode, el("span", "rel-verb", verb), icon("arrow"), consumerBtn);
     card.append(el("small", "", tag), row);
     if (d.bindings.length) {
       const chips = el("div", "rel-bindings");
@@ -156,11 +157,14 @@ export function inspector(
   function bundle(graph: Graph, links: Link[]) {
     select();
     const first = links[0];
-    const fromGroup = first ? basename(first.from.path) : "";
-    const toGroup = first?.to ? basename(first.to.path) : (first?.declaration.specifier ?? "");
+    const consumer = first ? basename(first.from.path) : "";
+    const provider = first?.to ? basename(first.to.path) : (first?.declaration.specifier ?? "");
     const title =
-      links.length === 1 && first ? `${fromGroup} → ${toGroup}` : `${links.length} links`;
-    start(title, links.length === 1 && first ? first.from.path : "");
+      links.length === 1 && first ? `${provider} → ${consumer}` : `${links.length} supply links`;
+    start(
+      title,
+      links.length === 1 && first ? `Supplied to ${first.from.path}` : "Provider → Consumer",
+    );
     section("Imports & exports", links, (link) => dependency(graph, link));
   }
   function inspect(graph: Graph, file: IndexedModule, symbolId?: string, back?: () => void) {
@@ -220,6 +224,17 @@ export function inspector(
       return;
     }
     start(basename(file.path), file.path);
+    const modIntent = graph.intent.modules[file.id];
+    if (modIntent) {
+      const intentCard = el("div", "intent-card");
+      const top = el("div", "intent-card-top");
+      top.append(
+        el("span", `role-badge role-${modIntent.role}`, modIntent.roleLabel),
+        el("span", "intent-metrics", `Feeds ${modIntent.fanIn} · Uses ${modIntent.fanOut}`),
+      );
+      intentCard.append(top, el("p", "intent-text", modIntent.intent));
+      body.append(intentCard);
+    }
     const fileActions = el("div", "inspector-actions");
     fileActions.append(button("View code", () => code(graph, file), "link", "code"));
     if (openFileLogic) {

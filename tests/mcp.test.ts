@@ -133,13 +133,19 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
         method: "tools/call",
         params: { name: "codemap_inspect_module", arguments: { module: "missing.ts" } },
       },
+      {
+        jsonrpc: "2.0",
+        id: 12,
+        method: "tools/call",
+        params: { name: "codemap_feature_map", arguments: { query: "Checkout" } },
+      },
       { jsonrpc: "2.0", id: 11, method: "unknown/method" },
       "{not-json",
     ]);
 
     assert.equal(code, 0, stderr);
     assert.equal(stderr, "");
-    assert.equal(responses.length, 12);
+    assert.equal(responses.length, 13);
 
     const byId = new Map(responses.map((r) => [r["id"], r]));
     function resultOf(id: number): Record<string, unknown> {
@@ -167,6 +173,7 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
         "codemap_trace",
         "codemap_diagnostics",
         "codemap_impact",
+        "codemap_feature_map",
       ],
     );
 
@@ -211,6 +218,13 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
     assert.deepEqual(impact.affectedWorkflows, ["Checkout"]);
 
     assert.equal(resultOf(10)["isError"], true);
+
+    const fmap = structuredOf<{ title: string; stages: { symbolName: string }[] }>(12);
+    assert.equal(fmap.title, "Checkout");
+    assert.deepEqual(
+      fmap.stages.map((s) => s.symbolName),
+      ["checkout", "price"],
+    );
 
     const methodNotFound = byId.get(11)?.["error"] as { code: number } | undefined;
     assert.equal(methodNotFound?.code, -32601);

@@ -1,4 +1,12 @@
-import type { FunctionTrace, LogicDiagram, ProjectIndex, Step, TraceQuery } from "@codemap/air";
+import type {
+  ArchitectureIntent,
+  FeatureMap,
+  FunctionTrace,
+  LogicDiagram,
+  ProjectIndex,
+  Step,
+  TraceQuery,
+} from "@codemap/air";
 import type { Graph } from "./graph.js";
 
 export function record(value: unknown): value is Record<string, unknown> {
@@ -290,6 +298,116 @@ export async function fileLogic(
   const value: unknown = await response.json();
   if (!validFileLogic(value, model, moduleId)) {
     throw new Error("File logic does not match the current revision.");
+  }
+  return value;
+}
+
+export interface FeatureCatalogItem {
+  readonly title: string;
+  readonly entry: string;
+  readonly file: string;
+  readonly group: string;
+  readonly source: "workflow" | "entry";
+  readonly summary: string;
+}
+
+export interface FeatureCatalog {
+  readonly repository: string;
+  readonly revision: string;
+  readonly analyzer: string;
+  readonly intent: ArchitectureIntent;
+  readonly features: readonly FeatureCatalogItem[];
+}
+
+function validFeatureCatalog(value: unknown, model: Graph): value is FeatureCatalog {
+  if (!record(value)) return false;
+  const { index } = model;
+  return (
+    value["repository"] === index.repository &&
+    value["revision"] === index.revision &&
+    value["analyzer"] === index.analyzer &&
+    record(value["intent"]) &&
+    record(value["intent"]["modules"]) &&
+    record(value["intent"]["groups"]) &&
+    collection(
+      value["features"],
+      (item) =>
+        typeof item["title"] === "string" &&
+        typeof item["entry"] === "string" &&
+        typeof item["file"] === "string" &&
+        typeof item["group"] === "string" &&
+        (item["source"] === "workflow" || item["source"] === "entry") &&
+        typeof item["summary"] === "string",
+    )
+  );
+}
+
+export async function featuresCatalog(model: Graph, signal: AbortSignal): Promise<FeatureCatalog> {
+  const response = await request("features", { revision: model.index.revision }, signal);
+  const value: unknown = await response.json();
+  if (!validFeatureCatalog(value, model)) {
+    throw new Error("Feature catalog does not match the current revision.");
+  }
+  return value;
+}
+
+function validFeatureMap(value: unknown, model: Graph): value is FeatureMap {
+  if (!record(value)) return false;
+  const { index } = model;
+  return (
+    value["repository"] === index.repository &&
+    value["revision"] === index.revision &&
+    value["analyzer"] === index.analyzer &&
+    value["evidence"] === "static" &&
+    typeof value["title"] === "string" &&
+    typeof value["entry"] === "string" &&
+    typeof value["truncated"] === "boolean" &&
+    typeof value["gaps"] === "number" &&
+    typeof value["summary"] === "string" &&
+    strings(value["groups"]) &&
+    collection(
+      value["stages"],
+      (s) =>
+        typeof s["order"] === "number" &&
+        typeof s["symbolId"] === "string" &&
+        typeof s["symbolName"] === "string" &&
+        typeof s["moduleId"] === "string" &&
+        typeof s["modulePath"] === "string" &&
+        typeof s["group"] === "string" &&
+        (s["role"] === "entry" ||
+          s["role"] === "orchestrator" ||
+          s["role"] === "collaborator" ||
+          s["role"] === "leaf") &&
+        strings(s["calls"]) &&
+        typeof s["branches"] === "number" &&
+        typeof s["returns"] === "number" &&
+        typeof s["throws"] === "number" &&
+        typeof s["narrative"] === "string",
+    ) &&
+    collection(
+      value["edges"],
+      (e) =>
+        typeof e["from"] === "string" &&
+        typeof e["to"] === "string" &&
+        typeof e["count"] === "number" &&
+        typeof e["crossGroup"] === "boolean",
+    )
+  );
+}
+
+export async function featureMapQuery(
+  model: Graph,
+  params: { readonly entry?: string; readonly query?: string; readonly title?: string },
+  signal: AbortSignal,
+): Promise<FeatureMap> {
+  const qs: Record<string, string> = { revision: model.index.revision };
+  if (params.entry) qs["entry"] = params.entry;
+  if (params.query) qs["query"] = params.query;
+  if (params.title) qs["title"] = params.title;
+  const response = await request("feature-map", qs, signal);
+  const value: unknown = await response.json();
+  if (!validFeatureMap(value, model)) {
+    throw new Error("Feature map does not match the current revision.");
   }
   return value;
 }

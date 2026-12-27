@@ -1,9 +1,11 @@
+import type { ArchitectureIntent } from "@codemap/air";
 import type { DeepBounds } from "./deep-views.js";
 import { button, category, el, fileButton, get, icon, svg } from "./dom.js";
 import {
   type Box,
   type Bundle,
   basename,
+  type FlowDirection,
   type Lens,
   layout,
   matches,
@@ -49,11 +51,14 @@ export function diagram(actions: Actions) {
   let boxes = new Map<string, Box>();
   let customBounds: DeepBounds | undefined;
   let graph: Projection = { nodes: [], bundles: [] };
+  let intent: ArchitectureIntent | undefined;
+  let flowDirection: FlowDirection = "provides";
   let lens: Lens = "all";
   let offset = { x: 0, y: 0 },
     scale = 1;
   let drag: { origin: Point; initial: Point; key?: string; moved: boolean } | undefined;
   let cueTimer: number | undefined;
+  let glideTimer: number | undefined;
   let transitionUntil = 0;
 
   function showCue(text?: string) {
@@ -83,7 +88,7 @@ export function diagram(actions: Actions) {
     world.style.transform = `translate(${offset.x}px,${offset.y}px) scale(${scale})`;
     viewport.style.backgroundPosition = `${offset.x}px ${offset.y}px`;
     viewport.style.backgroundSize = `${22 * scale}px ${22 * scale}px`;
-    viewport.classList.toggle("compact", !customBounds && scale < 0.62);
+    viewport.classList.toggle("compact", !customBounds && scale < 0.36);
     viewport.classList.toggle("vertical", !customBounds && portrait.matches);
     get("percent").textContent = `${Math.round(scale * 100)}%`;
     mini.replaceChildren();
@@ -92,7 +97,7 @@ export function diagram(actions: Actions) {
     mini.setAttribute("viewBox", `${x - 95} ${y - 85} ${w + 190} ${h + 170}`);
     if (customBounds) {
       for (const item of world.querySelectorAll<HTMLElement>(
-        ".world-region, .fn-card, .logic-node",
+        ".world-region, .fn-card, .logic-node, .feature-stage",
       )) {
         const ix = Number.parseFloat(item.style.left) || 0;
         const iy = Number.parseFloat(item.style.top) || 0;
@@ -132,19 +137,38 @@ export function diagram(actions: Actions) {
     const vw = viewport.clientWidth,
       vh = viewport.clientHeight;
     const detail = !!graph.nodes[0]?.file || !!customBounds;
+    const featureMode = get("workspace").classList.contains("feature-mode");
     scale = Math.max(
       0.14,
       Math.min(
         1.1,
         (vw - (portrait.matches ? 24 : 96)) / Math.max(1, w),
-        (vh - (detail ? 210 : 155)) / Math.max(1, h),
+        (vh - (featureMode ? 245 : detail ? 210 : 155)) / Math.max(1, h),
       ),
     );
     offset = {
       x: vw / 2 - (x + w / 2) * scale,
-      y: vh / 2 + (detail ? 26 : 0) - (y + h / 2) * scale,
+      y: vh / 2 + (featureMode ? 48 : detail ? 26 : 0) - (y + h / 2) * scale,
     };
     transform();
+  }
+  function panToBox(x: number, y: number, w: number, h: number, targetScale?: number) {
+    if (!viewport.clientWidth) return;
+    const vw = viewport.clientWidth,
+      vh = viewport.clientHeight;
+    const fitScale = Math.min(1.12, (vw - 140) / Math.max(1, w), (vh - 240) / Math.max(1, h));
+    const nextScale = targetScale ?? Math.max(0.55, Math.min(1.05, fitScale));
+    window.clearTimeout(glideTimer);
+    world.classList.add("gliding");
+    scale = nextScale;
+    offset = {
+      x: vw / 2 - (x + w / 2) * scale,
+      y: vh / 2 - (y + h / 2) * scale + 36,
+    };
+    transform();
+    glideTimer = window.setTimeout(() => {
+      world.classList.remove("gliding");
+    }, 520);
   }
   function zoom(next: number, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
     next = Math.min(2.6, Math.max(0.12, next));
@@ -203,18 +227,19 @@ export function diagram(actions: Actions) {
       const runtimeEdge = calls?.observed !== undefined;
       const fromName = basename(bundle.from);
       const toName = basename(bundle.to);
-      const unit = calls
-        ? runtimeEdge
-          ? count === 1
-            ? "observed call"
-            : "observed calls"
-          : count === 1
-            ? "call"
-            : "calls"
-        : count === 1
-          ? "import"
-          : "imports";
-      const edgeLabel = `${fromName} → ${toName} (${count} ${unit})`;
+      const edgeLabel = calls
+        ? `${fromName} → ${toName} (${count} ${
+            runtimeEdge
+              ? count === 1
+                ? "observed call"
+                : "observed calls"
+              : count === 1
+                ? "call"
+                : "calls"
+          })`
+        : flowDirection === "provides"
+          ? `${fromName} supplies ${count} ${count === 1 ? "link" : "links"} → ${toName}`
+          : `${fromName} imports ${count} ${count === 1 ? "link" : "links"} from ${toName}`;
       const g = svg("g", {
         class: calls
           ? "wire call" +
@@ -320,12 +345,33 @@ export function diagram(actions: Actions) {
     );
     heading.title = (file ? "Inspect " : "Explore ") + node.key;
     if (file) heading.dataset["id"] = file.id;
-    const items = file ? file.symbols : group.files;
+    const items = file
+      ? file.symbols
+      : [...group.files].sort(
+          (a, b) =>
+            (intent?.modules[b.id]?.importance ?? 0) - (intent?.modules[a.id]?.importance ?? 0) ||
+            a.path.localeCompare(b.path),
+        );
     heading.append(
       el("small", "", String(items.length)),
       icon(pins.has(node.key) ? "pin" : "expand"),
     );
     section.append(heading);
+    const modIntent = file ? intent?.modules[file.id] : undefined;
+    const groupIntent = !file ? intent?.groups[group.key] : undefined;
+    if (modIntent || groupIntent) {
+      const meta = el("div", "node-meta");
+      const badgeTone = modIntent ? modIntent.role : (groupIntent?.kind ?? "package");
+      const badgeText = modIntent ? modIntent.roleLabel : (groupIntent?.roleLabel ?? "Module");
+      meta.append(el("span", `role-badge role-${badgeTone}`, badgeText));
+      const summaryText = modIntent ? modIntent.intent : (groupIntent?.summary ?? "");
+      if (summaryText) {
+        const desc = el("p", "node-intent", summaryText);
+        desc.title = summaryText;
+        meta.append(desc);
+      }
+      section.append(meta);
+    }
     const limit = items.length > maxRows ? maxRows - 1 : maxRows;
     for (const item of items.slice(0, limit)) {
       const row =
@@ -333,6 +379,16 @@ export function diagram(actions: Actions) {
           ? fileButton(basename(item.path), () => actions.inspect(item.id))
           : button(item.name, () => actions.inspect(node.key, item.id), "symbol", "code");
       row.dataset["id"] = item.id;
+      if ("path" in item) {
+        const itemRole = intent?.modules[item.id]?.role;
+        if (itemRole === "main-export") {
+          row.append(el("span", "row-tag main-export", "MAIN"));
+        } else if (itemRole === "entry-point") {
+          row.append(el("span", "row-tag entry-point", "ENTRY"));
+        } else if (itemRole === "core-hub") {
+          row.append(el("span", "row-tag core-hub", "HUB"));
+        }
+      }
       section.append(row);
     }
     if (items.length > limit)
@@ -375,10 +431,16 @@ export function diagram(actions: Actions) {
     drawEdges();
     transform();
   }
-  function show(next: Projection, refit: boolean) {
+  function show(
+    next: Projection,
+    refit: boolean,
+    meta?: { intent?: ArchitectureIntent; flow?: FlowDirection },
+  ) {
     customBounds = undefined;
     showCue();
     graph = next;
+    if (meta?.intent) intent = meta.intent;
+    if (meta?.flow) flowDirection = meta.flow;
     boxes = layout(graph, portrait.matches);
     world.replaceChildren();
     for (const node of graph.nodes) {
@@ -560,6 +622,7 @@ export function diagram(actions: Actions) {
     show,
     showCustom,
     fit,
+    panToBox,
     review(next: Review | undefined) {
       review = next;
       if (!customBounds) drawEdges();

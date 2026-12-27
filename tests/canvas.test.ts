@@ -78,6 +78,20 @@ test("canvas publishes complete revisions and serves only their indexed source",
   const fileLogicJson = (await fileLogicRes.json()) as { functions: { name: string }[] };
   assert.equal(fileLogicJson.functions[0]?.name, "greeting");
   assert.equal((await get(`file-logic?revision=${revision}&id=hidden.ts`)).status, 404);
+  const featuresPath = `features?revision=${revision}`;
+  const featuresRes = await get(featuresPath);
+  assert.equal(featuresRes.status, 200);
+  const featuresJson = (await featuresRes.json()) as {
+    intent: { modules: Record<string, { intent: string }> };
+  };
+  assert.ok(featuresJson.intent.modules[module.id]?.intent);
+  const featureMapPath = `feature-map?revision=${revision}&query=greeting`;
+  const featureMapRes = await get(featureMapPath);
+  assert.equal(featureMapRes.status, 200);
+  const featureMapJson = (await featureMapRes.json()) as { stages: { symbolName: string }[] };
+  assert.equal(featureMapJson.stages[0]?.symbolName, "greeting");
+  assert.equal((await get(`feature-map?revision=${revision}`)).status, 400);
+  assert.equal((await get(`feature-map?revision=${revision}&query=doesnotexist`)).status, 422);
   const source = `source?revision=${revision}&id=${encodeURIComponent(module.id)}`;
   assert.equal((await get(`source?revision=${revision}&id=hidden.ts`)).status, 404);
   assert.equal((await get("index?revision=" + revision)).status, 204);
@@ -88,6 +102,8 @@ test("canvas publishes complete revisions and serves only their indexed source",
   assert.equal((await get("index?revision=" + revision)).status, 200);
   assert.equal((await get(source)).status, 409);
   assert.equal((await get(fileLogicPath)).status, 409);
+  assert.equal((await get(featuresPath)).status, 409);
+  assert.equal((await get(featureMapPath)).status, 409);
   assert.equal((await get(diagnostics)).status, 409);
   assert.equal((await get(path + "forward")).status, 409);
 });

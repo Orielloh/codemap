@@ -185,6 +185,30 @@ export const mcpTools = [
     },
     annotations: readOnlyAnnotations,
   },
+  {
+    name: "codemap_feature_map",
+    description:
+      "Map out an architectural feature end-to-end by workflow name, topic keyword, or symbol entry: ordered stages from entry to leaf functions, cross-package flow edges, and plain-English narrative steps.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Feature or workflow name, file keyword, or function name to map.",
+        },
+        entry: {
+          type: "string",
+          description: "Exact canonical symbol ID to start from (alternative to query).",
+        },
+        title: {
+          type: "string",
+          description: "Optional display title for the feature map.",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+  },
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -248,6 +272,7 @@ function packageRoot(specifier: string) {
 function handleOverview(analysis: Analysis, args: Record<string, unknown>) {
   const limit = readInteger(args, "limit", 50, 1, 200);
   const { index } = analysis;
+  const arch = analysis.intent();
   const byId = new Map(index.modules.map((m) => [m.id, m]));
   const groups = new Map<
     string,
@@ -316,7 +341,15 @@ function handleOverview(analysis: Analysis, args: Record<string, unknown>) {
       externalPackages: externals.length,
       groups: allGroups.length,
     },
-    groups: shownGroups,
+    groups: shownGroups.map((g) => {
+      const info = arch.groups[g.group];
+      return {
+        ...g,
+        role: info?.roleLabel ?? "Module",
+        mainModule: info?.mainModulePath ?? null,
+        summary: info?.summary ?? "",
+      };
+    }),
     interGroupDependencies: allEdges.slice(0, 200),
     externalPackages: externals.slice(0, 50),
     truncated:
@@ -426,6 +459,8 @@ function handleInspectModule(
   }
 
   const profile = diagnostics().profiles.find((p) => p.module === mod.id) ?? null;
+  const arch = analysis.intent();
+  const intent = arch.modules[mod.id] ?? null;
 
   return {
     repository: index.repository,
@@ -433,6 +468,7 @@ function handleInspectModule(
     analyzer: index.analyzer,
     evidence: index.evidence,
     module: { id: mod.id, path: mod.path, config: mod.config, length: mod.length },
+    intent,
     profile,
     symbols: mod.symbols.map((s) => ({
       id: s.id,
@@ -796,6 +832,17 @@ export function createMcpHandler(
           case "codemap_impact":
             data = handleImpact(analysis, diagnostics, args);
             break;
+          case "codemap_feature_map": {
+            const query = readOptionalString(args, "query");
+            const entry = readOptionalString(args, "entry");
+            const title = readOptionalString(args, "title");
+            data = analysis.featureMap({
+              ...(query !== undefined ? { query } : {}),
+              ...(entry !== undefined ? { entry } : {}),
+              ...(title !== undefined ? { title } : {}),
+            });
+            break;
+          }
           default:
             return rpcError(id, -32602, `Unknown tool: ${name}`);
         }

@@ -2,7 +2,17 @@ import { type FileLogicData, fileLogic, functions, load } from "./data.js";
 import { renderFileInternals, renderFunctionLogic, renderWorldMap } from "./deep-views.js";
 import { type DiveTarget, diagram } from "./diagram.js";
 import { button, el, fileButton, get, icon } from "./dom.js";
-import { basename, type Graph, graphOf, type Lens, matches, pageSize, project } from "./graph.js";
+import { featurePanel } from "./feature-view.js";
+import {
+  basename,
+  type FlowDirection,
+  type Graph,
+  graphOf,
+  type Lens,
+  matches,
+  pageSize,
+  project,
+} from "./graph.js";
 import { healthPanel } from "./health.js";
 import { inspector } from "./inspector.js";
 import { sandbox } from "./sandbox.js";
@@ -26,6 +36,7 @@ type Depth =
 let graph: Graph | undefined;
 let depth: Depth = { level: "world" };
 let worldExpanded = false;
+let flow: FlowDirection = "provides";
 let page = 0,
   list = false,
   lens: Lens = "all";
@@ -61,6 +72,7 @@ async function openFileDepth(fileId: string) {
   if (!graph) return;
   const owner = graph.owners.get(fileId);
   if (!owner) return;
+  features.close();
   health.close();
   investigation.close();
   panel.close();
@@ -73,6 +85,7 @@ async function openFunctionDepth(fileId: string, symbolId: string) {
   if (!graph) return;
   const owner = graph.owners.get(fileId);
   if (!owner) return;
+  features.close();
   health.close();
   investigation.close();
   panel.close();
@@ -145,6 +158,43 @@ const canvas = diagram({
   zoomOut: zoomOutDepth,
   parentLabel: parentDepthLabel,
 });
+const features = featurePanel({
+  renderCustom(fn, refit = true) {
+    canvas.showCustom(fn, refit);
+  },
+  panToBox(x, y, w, h, s) {
+    canvas.panToBox(x, y, w, h, s);
+  },
+  fit() {
+    canvas.fit();
+  },
+  openLogic(fileId, symbolId) {
+    void openFunctionDepth(fileId, symbolId);
+  },
+  inspectCode(fileId, symbolId) {
+    if (!graph) return;
+    const file = graph.files.get(fileId);
+    if (file) panel.inspect(graph, file, symbolId);
+  },
+  onExit() {
+    panel.close();
+    render(true);
+  },
+});
+get("features").onclick = () => {
+  if (!graph) return;
+  if (features.active()) {
+    features.close(true);
+    return;
+  }
+  health.close();
+  investigation.close();
+  panel.close();
+  list = false;
+  worldExpanded = false;
+  depth = { level: "world" };
+  void features.open(graph);
+};
 const investigation = tracePanel((selection) => {
   if (selection) {
     const { model, active } = selection;
@@ -205,6 +255,7 @@ get("health").onclick = () => {
     health.close();
     return;
   }
+  features.close();
   investigation.close();
   panel.close();
   if (list || depth.level === "file" || depth.level === "function" || worldExpanded) {
@@ -218,6 +269,7 @@ get("health").onclick = () => {
 };
 function beginTrace(entry: string) {
   if (!graph) return;
+  features.close();
   health.close();
   panel.close();
   if (list || depth.level === "file" || depth.level === "function" || worldExpanded) {
@@ -345,10 +397,18 @@ function render(refit: boolean): void {
   const pages = get("pages"),
     back = get("back"),
     rows = get("rows"),
-    expandBtn = get("world-expand");
+    expandBtn = get("world-expand"),
+    flowBtn = get("flow-dir");
   back.hidden = true;
   expandBtn.hidden = list || depth.level !== "world";
   expandBtn.setAttribute("aria-pressed", String(worldExpanded));
+  flowBtn.hidden = depth.level === "file" || depth.level === "function";
+  flowBtn.setAttribute("aria-pressed", String(flow === "depends"));
+  get("flow-dir-label").textContent = flow === "provides" ? "Provides →" : "Depends →";
+  flowBtn.title =
+    flow === "provides"
+      ? "Arrows show what supplies code into what (Provider → Importer). Click to flip."
+      : "Arrows follow import statements (Importer → Provider). Click to flip.";
   renderDepthBar(model);
   rows.hidden = !list;
   get("workspace").classList.toggle("listing", list);
@@ -364,11 +424,25 @@ function render(refit: boolean): void {
     rows.scrollTop = 0;
     rows.replaceChildren(el("h3", "", `${links.length} ${links.length === 1 ? "link" : "links"}`));
     for (const link of links.slice(page * 60, page * 60 + 60)) {
-      const b = button(link.from.path, () => panel.bundle(model, [link]), "listrow");
+      const left =
+        flow === "provides" ? (link.to?.path ?? link.declaration.specifier) : link.from.path;
+      const right =
+        flow === "provides" ? link.from.path : (link.to?.path ?? link.declaration.specifier);
+      const b = button(left, () => panel.bundle(model, [link]), "listrow");
       b.append(
-        el("small", "", link.declaration.kind === "re-export" ? "re-export" : "import"),
+        el(
+          "small",
+          "",
+          flow === "provides"
+            ? link.declaration.kind === "re-export"
+              ? "re-exported"
+              : "provides"
+            : link.declaration.kind === "re-export"
+              ? "re-export"
+              : "import",
+        ),
         icon("arrow"),
-        el("span", "label", link.to?.path ?? link.declaration.specifier),
+        el("span", "label", right),
       );
       rows.append(b);
     }
@@ -376,20 +450,25 @@ function render(refit: boolean): void {
   } else if (depth.level === "world" && worldExpanded) {
     canvas.showCustom(
       (worldEl) =>
-        renderWorldMap(worldEl, model, {
-          enterGroup(key) {
-            panel.close();
-            depth = { level: "group", groupKey: key };
-            page = 0;
-            render(true);
+        renderWorldMap(
+          worldEl,
+          model,
+          {
+            enterGroup(key) {
+              panel.close();
+              depth = { level: "group", groupKey: key };
+              page = 0;
+              render(true);
+            },
+            enterFile(fileId) {
+              void openFileDepth(fileId);
+            },
+            inspectFile(fileId) {
+              inspect(fileId);
+            },
           },
-          enterFile(fileId) {
-            void openFileDepth(fileId);
-          },
-          inspectFile(fileId) {
-            inspect(fileId);
-          },
-        }),
+          flow,
+        ),
       refit,
     );
   } else if (depth.level === "file" || depth.level === "function") {
@@ -471,7 +550,7 @@ function render(refit: boolean): void {
   } else {
     count = Math.ceil((group?.files.length ?? model.groups.size) / pageSize);
     if (page >= count) page = 0;
-    canvas.show(project(model, group, page), refit);
+    canvas.show(project(model, group, page, flow), refit, { intent: model.intent, flow });
   }
   pages.hidden = count <= 1;
   const prev = button(
@@ -507,6 +586,11 @@ function overview() {
 get("back").onclick = overview;
 get("world-expand").onclick = () => {
   worldExpanded = !worldExpanded;
+  panel.close();
+  render(true);
+};
+get("flow-dir").onclick = () => {
+  flow = flow === "provides" ? "depends" : "provides";
   panel.close();
   render(true);
 };
@@ -677,6 +761,7 @@ document.onkeydown = (e) => {
   if (e.metaKey || e.ctrlKey || e.target instanceof HTMLSelectElement) return;
   if (e.key === "Escape") {
     if (!get("inspector").hidden) panel.close();
+    else if (features.active()) features.close(true);
     else if (investigation.active()) investigation.close();
     else if (health.active()) health.close();
     else if (depth.level !== "world") zoomOutDepth();
@@ -704,15 +789,20 @@ async function update(force = false) {
     const index = await load(graph?.index.revision ?? "", force, request.signal);
     if (index) {
       const initial = !graph;
+      const wasFeatures = features.active();
       const wasHealth = health.active();
       const priorTrace = investigation.active() ? investigation.current() : undefined;
-      const priorInspected = !wasHealth && !priorTrace ? panel.current() : undefined;
+      const priorInspected =
+        !wasHealth && !priorTrace && !wasFeatures ? panel.current() : undefined;
       lookup?.abort();
       logicRequest?.abort();
       logicCache.clear();
+      features.clearCache();
       entries = undefined;
+      features.close();
       investigation.close();
       health.close();
+      get("features").removeAttribute("disabled");
       get("health").removeAttribute("disabled");
       if (tracing && palette instanceof HTMLDialogElement) palette.close();
       get("trace").removeAttribute("disabled");
@@ -741,7 +831,9 @@ async function update(force = false) {
       tree(graph);
       if (palette instanceof HTMLDialogElement && palette.open) search();
       render(initial);
-      if (wasHealth) {
+      if (wasFeatures) {
+        void features.open(graph);
+      } else if (wasHealth) {
         void health.open(graph);
       } else if (priorTrace && graph.symbols.has(priorTrace.entry)) {
         void investigation.start(graph, {

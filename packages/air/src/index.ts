@@ -25,6 +25,20 @@ export {
   readExecution,
 } from "./execution.js";
 export {
+  buildFeatureMap,
+  type FeatureEdge,
+  type FeatureMap,
+  type FeatureStage,
+} from "./feature-map.js";
+export {
+  type ArchitectureIntent,
+  analyzeArchitectureIntent,
+  type GroupIntent,
+  groupKeyOf,
+  type ModuleIntent,
+  type ModuleRole,
+} from "./intent.js";
+export {
   buildLogicDiagram,
   type LogicDiagram,
   type LogicEdge,

@@ -1,7 +1,7 @@
 import type { IndexedModule, LogicNode, SourceRange } from "@codemap/air";
 import type { FileFunctionSummary, FileLogicData } from "./data.js";
 import { button, category, el, svg } from "./dom.js";
-import { basename, type Graph } from "./graph.js";
+import { basename, type FlowDirection, type Graph } from "./graph.js";
 import { layoutLogicDiagram, layoutWorldRegions } from "./logic-layout.js";
 
 export interface DeepBounds {
@@ -21,20 +21,23 @@ export function renderWorldMap(
   world: HTMLElement,
   graph: Graph,
   actions: WorldActions,
+  flow: FlowDirection = "provides",
 ): DeepBounds {
   const laid = layoutWorldRegions(graph);
   const layer = svg("svg", { class: "wires world-wires", width: 1, height: 1 });
   const fileLinks: { from: string; to: string; line: SVGElement }[] = [];
 
-  // Draw clean inter-file curves (subtle by default, illuminated vividly on hover).
+  // Draw clean inter-file curves respecting the active flow direction.
   const drawnPairs = new Set<string>();
   for (const link of graph.links) {
     if (!link.to || link.from.id === link.to.id) continue;
-    const pair = `${link.from.id}\0${link.to.id}`;
+    const fromId = flow === "provides" ? link.to.id : link.from.id;
+    const toId = flow === "provides" ? link.from.id : link.to.id;
+    const pair = `${fromId}\0${toId}`;
     if (drawnPairs.has(pair)) continue;
     drawnPairs.add(pair);
-    const a = laid.fileBoxes.get(link.from.id);
-    const b = laid.fileBoxes.get(link.to.id);
+    const a = laid.fileBoxes.get(fromId);
+    const b = laid.fileBoxes.get(toId);
     if (!a || !b) continue;
     const ax = a.x + a.width / 2;
     const ay = a.y + a.height / 2;
@@ -44,10 +47,10 @@ export function renderWorldMap(
     const dy = by - ay;
     const cx = (ax + bx) / 2 - dy * 0.14;
     const cy = (ay + by) / 2 + dx * 0.14;
-    const g = svg("g", { class: "world-edge", "data-from": link.from.id, "data-to": link.to.id });
+    const g = svg("g", { class: "world-edge", "data-from": fromId, "data-to": toId });
     g.append(svg("path", { d: `M${ax} ${ay} Q${cx} ${cy} ${bx} ${by}`, class: "wline" }));
     layer.append(g);
-    fileLinks.push({ from: link.from.id, to: link.to.id, line: g });
+    fileLinks.push({ from: fromId, to: toId, line: g });
   }
 
   world.replaceChildren(layer);
@@ -85,14 +88,19 @@ export function renderWorldMap(
     box.dataset["enterId"] = region.group.key;
     box.dataset["enterLabel"] = region.group.name;
 
+    const groupIntent = graph.intent.groups[region.group.key];
     const header = button(
       region.group.name,
       () => actions.enterGroup(region.group.key),
       "world-region-head",
       tone,
     );
+    if (groupIntent) {
+      header.title = groupIntent.summary;
+      header.append(el("span", `role-badge role-${groupIntent.kind}`, groupIntent.roleLabel));
+    }
     header.append(
-      el("small", "", `${region.group.files.length} files`),
+      el("small", "", `${region.group.files.length}`),
       el("span", "dive-hint", "Enter ↘"),
     );
     box.append(header);
@@ -100,7 +108,15 @@ export function renderWorldMap(
 
     for (const file of region.files) {
       const mod = graph.files.get(file.id);
-      const tile = el("div", `world-file ${tone}`);
+      const modIntent = graph.intent.modules[file.id];
+      const roleClass =
+        modIntent &&
+        (modIntent.role === "main-export" ||
+          modIntent.role === "entry-point" ||
+          modIntent.role === "core-hub")
+          ? ` role-${modIntent.role}`
+          : "";
+      const tile = el("div", `world-file ${tone}${roleClass}`);
       tile.style.left = `${file.x}px`;
       tile.style.top = `${file.y}px`;
       tile.style.width = `${file.width}px`;
@@ -109,15 +125,22 @@ export function renderWorldMap(
       tile.dataset["enterKind"] = "file";
       tile.dataset["enterId"] = file.id;
       tile.dataset["enterLabel"] = basename(file.path);
-      tile.title = `${file.path} · Double-click or zoom in to inspect logic`;
+      tile.title = modIntent
+        ? `${file.path}\n${modIntent.roleLabel}: ${modIntent.intent}`
+        : `${file.path} · Double-click or zoom in to inspect logic`;
 
       const main = el("button", "world-file-btn");
       main.type = "button";
-      main.append(
-        el("span", "ts", "TS"),
-        el("span", "label", basename(file.path)),
-        el("small", "", String(mod?.symbols.length ?? 0)),
-      );
+      main.append(el("span", "ts", "TS"), el("span", "label", basename(file.path)));
+      if (modIntent?.role === "main-export") {
+        main.append(el("span", "row-tag main-export", "MAIN"));
+      } else if (modIntent?.role === "entry-point") {
+        main.append(el("span", "row-tag entry-point", "ENTRY"));
+      } else if (modIntent?.role === "core-hub") {
+        main.append(el("span", "row-tag core-hub", "HUB"));
+      } else {
+        main.append(el("small", "", String(mod?.symbols.length ?? 0)));
+      }
       main.onclick = () => actions.inspectFile(file.id);
       main.ondblclick = (e) => {
         e.stopPropagation();

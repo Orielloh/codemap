@@ -19,6 +19,7 @@
   <button type="button" id="search" aria-label="Search files, functions, or types"><i data-icon="search"></i><span>Search files, functions, or types</span><kbd>Ctrl K</kbd></button>
   <span id="status" role="status">Indexing</span>
   <nav class="header-modes" aria-label="Workspace modes">
+    <button type="button" id="features" title="Map an end-to-end feature across the architecture" aria-pressed="false" disabled><i data-icon="compass"></i><span>Features</span></button>
     <button type="button" id="trace" title="Trace how a function runs" aria-pressed="false" disabled><i data-icon="trace"></i><span>Trace</span></button>
     <button type="button" id="health" title="Inspect architecture issues" aria-label="Health" aria-pressed="false" disabled><i data-icon="health"></i><span>Health</span></button>
     <button type="button" id="design" aria-label="Draft" title="Sketch architecture changes"><i data-icon="design"></i><span>Draft</span></button>
@@ -58,6 +59,15 @@
     <div id="findings"></div>
     <button type="button" id="health-map">View map</button>
   </aside>
+  <aside id="feature-panel" aria-label="Feature maps" hidden>
+    <div class="bar"><i data-icon="compass"></i><strong>Feature Map</strong><button type="button" id="exit-features" title="Close feature map" aria-label="Close feature map" data-icon="x"></button></div>
+    <div class="feature-search">
+      <input id="feature-query" type="search" placeholder="Map a feature or function…" aria-label="Map a feature or function">
+      <button type="button" id="feature-go">Map</button>
+    </div>
+    <div id="feature-status" role="status"></div>
+    <div id="feature-list"></div>
+  </aside>
   <aside id="explorer">
     <div class="bar"><strong>Files</strong><button type="button" title="Collapse all" aria-label="Collapse all" id="collapse" data-icon="collapse"></button>
     <button type="button" id="hide" title="Hide sidebar" aria-label="Hide sidebar" data-icon="sidebar"></button></div>
@@ -75,6 +85,7 @@
         <button type="button" id="list" aria-pressed="false"><i data-icon="list"></i>List</button>
       </div>
       <button type="button" id="world-expand" class="surface" aria-pressed="false" title="Show every file across the whole codebase on one map"><i data-icon="layers"></i><span>All files</span></button>
+      <button type="button" id="flow-dir" class="surface" aria-pressed="false" title="Arrows show what supplies code into what (Provider → Importer). Click to flip."><i data-icon="swap"></i><span id="flow-dir-label">Provides →</span></button>
       <label class="surface filter"><i data-icon="filter"></i>
         <select id="lens" aria-label="Filter links">
           <option value="all">All links</option><option value="imports">Imports</option>
@@ -85,6 +96,7 @@
     </div>
     <nav id="depth-bar" class="surface" aria-label="Zoom depth" hidden></nav>
     <div id="zoom-cue" class="surface" role="status" hidden></div>
+    <section id="feature-tour" class="surface" aria-label="Guided feature tour" hidden></section>
     <button type="button" class="surface" id="back" hidden></button>
     <div id="message" class="surface" role="status">Scanning project…</div>
     <div id="rows" hidden></div>

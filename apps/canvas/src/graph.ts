@@ -1,6 +1,14 @@
-import type { IndexedModule, IndexedSymbol, ModuleDependency, ProjectIndex } from "@codemap/air";
+import {
+  type ArchitectureIntent,
+  analyzeArchitectureIntent,
+  type IndexedModule,
+  type IndexedSymbol,
+  type ModuleDependency,
+  type ProjectIndex,
+} from "@codemap/air";
 
 export type Lens = "all" | "imports" | "exports" | "types";
+export type FlowDirection = "provides" | "depends";
 export type Group = { key: string; name: string; files: IndexedModule[] };
 export type Node = { key: string; group: Group; file?: IndexedModule };
 export type Link = {
@@ -71,13 +79,19 @@ export function graphOf(index: ProjectIndex) {
       }
     }
   }
-  return { index, files, symbols, groups, owners, links, incoming, declarations };
+  const intent: ArchitectureIntent = analyzeArchitectureIntent(index);
+  return { index, intent, files, symbols, groups, owners, links, incoming, declarations };
 }
 
 export type Graph = ReturnType<typeof graphOf>;
 export const pageSize = 48;
 
-export function project(graph: Graph, focus: Group | undefined, page: number) {
+export function project(
+  graph: Graph,
+  focus: Group | undefined,
+  page: number,
+  flow: FlowDirection = "depends",
+) {
   const all = focus
     ? focus.files.map((file) => ({ key: file.id, group: focus, file }))
     : [...graph.groups.values()].map((group) => ({ key: group.key, group }));
@@ -87,8 +101,10 @@ export function project(graph: Graph, focus: Group | undefined, page: number) {
   const keyFor = (file: IndexedModule) => (focus ? file.id : graph.owners.get(file.id)?.key);
   for (const link of graph.links) {
     if (!link.to) continue;
-    const from = keyFor(link.from),
-      to = keyFor(link.to);
+    const importer = keyFor(link.from),
+      provider = keyFor(link.to);
+    const from = flow === "provides" ? provider : importer;
+    const to = flow === "provides" ? importer : provider;
     if (!from || !to || from === to || !visible.has(from) || !visible.has(to)) continue;
     const key = JSON.stringify([from, to]);
     const bundle = bundles.get(key) ?? { from, to, links: [] };
@@ -101,13 +117,13 @@ export function project(graph: Graph, focus: Group | undefined, page: number) {
 export type Projection = ReturnType<typeof project>;
 export type Point = { x: number; y: number };
 export type Box = Point & { height: number };
-export const width = 232;
+export const width = 256;
 export const portraitWidth = 96;
 export const maxRows = 5;
 
 function height(node: Node) {
   const count = node.file ? node.file.symbols.length : node.group.files.length;
-  return 63 + 30 * Math.max(1, Math.min(maxRows, count));
+  return 118 + 30 * Math.max(1, Math.min(maxRows, count));
 }
 
 // Work only on the bounded visible graph. A cycle stays in a shared column.

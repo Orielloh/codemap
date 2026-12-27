@@ -22,10 +22,11 @@ All tools are read-only, bounded and return exact `repository`, `revision` and `
 
 | Tool                     | Purpose                                                                                             |
 | ------------------------ | --------------------------------------------------------------------------------------------------- |
-| `codemap_overview`       | Directory/package groups, counts and inter-group dependency summary                                 |
+| `codemap_overview`       | Directory/package groups, counts, inferred roles, main modules, intent summaries and links          |
 | `codemap_search`         | Case-insensitive search across indexed modules and symbols, returning canonical IDs                 |
-| `codemap_inspect_module` | Full details for one module: owning config, symbols, exports, outgoing/incoming links and profile   |
+| `codemap_inspect_module` | Full details for one module: owning config, role & plain-English intent, symbols, exports and links |
 | `codemap_trace`          | Forward, reverse or bidirectional static call trace with optional backward input slicing            |
+| `codemap_feature_map`    | Eagle-eye architectural Feature Map (ordered stages, cross-package edges, plain-English narration)  |
 | `codemap_diagnostics`    | Boundary violations, cycles, cohesion, clones and workflow gaps (defaults to actionable severities) |
 | `codemap_impact`         | Direct importers, transitive reverse dependents, reverse callers and affected declared workflows    |
 

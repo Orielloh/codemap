@@ -34,6 +34,10 @@ const paths: Record<string, string> = {
   expand: "M14 4h6v6m0-6-6 6m-4 4-6 6m0-6v6h6",
   pin: "M15 3l6 6-4 1-4 5-1 4-7-7 4-1 5-4zM8 16l-5 5",
   arrow: "M3 12h17m-6-6 6 6-6 6",
+  swap: "M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4",
+  compass: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM16.2 7.8l-2.1 6.3-6.3 2.1 2.1-6.3z",
+  play: "M6 4l14 8-14 8z",
+  pause: "M6 4h4v16H6zM14 4h4v16h-4z",
   code: "M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
 };
 

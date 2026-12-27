@@ -18,6 +18,7 @@ let current:
       revision: string;
       json: string;
       diagnostics?: string;
+      features?: string;
       sources: Map<string, string>;
       analysis: ReturnType<TypeScriptProject["analyze"]>;
     }
@@ -107,13 +108,31 @@ const server = createServer((req, res) => {
       path === "/functions" ||
       path === "/trace" ||
       path === "/diagnostics" ||
-      path === "/file-logic"
+      path === "/file-logic" ||
+      path === "/features" ||
+      path === "/feature-map"
     ) {
       if (!current || current.revision !== url.searchParams.get("revision"))
         return send(409, "Revision changed. Refresh the map.");
       if (path === "/diagnostics") {
         current.diagnostics ??= JSON.stringify(current.analysis.diagnostics());
         return send(200, current.diagnostics, "application/json");
+      }
+      if (path === "/features") {
+        current.features ??= JSON.stringify(current.analysis.featureCatalog());
+        return send(200, current.features, "application/json");
+      }
+      if (path === "/feature-map") {
+        const entry = url.searchParams.get("entry");
+        const query = url.searchParams.get("query");
+        const title = url.searchParams.get("title");
+        if (!entry && !query) return send(400, "Expected an entry or query.");
+        const map = current.analysis.featureMap({
+          ...(entry ? { entry } : {}),
+          ...(query ? { query } : {}),
+          ...(title ? { title } : {}),
+        });
+        return send(200, JSON.stringify(map), "application/json");
       }
       if (path === "/functions")
         return send(200, JSON.stringify(current.analysis.functions), "application/json");

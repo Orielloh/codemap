@@ -90,6 +90,19 @@ test("bundling preserves parallel evidence, direction and gaps across drill-down
     detail.bundles.map((b) => b.links[0]?.declaration.id),
     ["internal"],
   );
+  const providesView = project(graph, undefined, 0, "provides");
+  assert.deepEqual(
+    providesView.bundles.map((b) => [b.from, b.to, b.links.map((l) => l.declaration.id)]),
+    [
+      ["b", "a", ["first", "second"]],
+      ["a", "b", ["reverse"]],
+    ],
+  );
+  const providesDetail = project(graph, graph.groups.get("a"), 0, "provides");
+  assert.deepEqual(
+    providesDetail.bundles.map((b) => [b.from, b.to]),
+    [["a/util.ts", "a/entry.ts"]],
+  );
   for (const vertical of [false, true]) {
     const boxes = layout(view, vertical);
     const paths = routes(boxes, view.bundles, vertical ? 96 : 232);

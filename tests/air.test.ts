@@ -1,9 +1,12 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
+  analyzeArchitectureIntent,
+  buildFeatureMap,
   buildLogicDiagram,
   createSnapshot,
   type DependencyDeclaration,
+  type ProjectIndex,
   type Step,
 } from "@codemap/air";
 
@@ -148,4 +151,125 @@ test("buildLogicDiagram builds a clean control-flow graph with branches, calls, 
   assert.ok(diagram.edges.some((e) => e.kind === "branch" && e.label === "Each"));
   assert.ok(diagram.edges.some((e) => e.kind === "loop" && e.label === "Repeat"));
   assert.ok(diagram.edges.some((e) => e.kind === "branch" && e.label === "Done"));
+});
+
+test("analyzeArchitectureIntent identifies main export, core hub, entry points and builds feature maps", () => {
+  const index: ProjectIndex = {
+    schemaVersion: 2,
+    scope: "typescript-project",
+    evidence: "static",
+    repository: "demo",
+    revision: "sha256:abc",
+    analyzer: "test",
+    config: "tsconfig.json",
+    modules: [
+      {
+        id: "module:demo/core/util.ts",
+        path: "core/util.ts",
+        config: "core/tsconfig.json",
+        length: 50,
+        symbols: [{ id: "module:demo/core/util.ts#fmt", name: "fmt", declarations: [] }],
+        exports: [{ name: "fmt", target: "module:demo/core/util.ts#fmt" }],
+        dependencies: [],
+        references: [],
+      },
+      {
+        id: "module:demo/core/index.ts",
+        path: "core/index.ts",
+        config: "core/tsconfig.json",
+        length: 50,
+        symbols: [],
+        exports: [{ name: "fmt", target: "module:demo/core/util.ts#fmt" }],
+        dependencies: [
+          {
+            id: "d1",
+            kind: "re-export",
+            typeOnly: false,
+            specifier: "./util.js",
+            range: { start: 0, end: 20 },
+            target: "module:demo/core/util.ts",
+            bindings: [],
+          },
+        ],
+        references: [],
+      },
+      {
+        id: "module:demo/apps/web/index.ts",
+        path: "apps/web/index.ts",
+        config: "apps/web/tsconfig.json",
+        length: 50,
+        symbols: [{ id: "module:demo/apps/web/index.ts#start", name: "start", declarations: [] }],
+        exports: [{ name: "start", target: "module:demo/apps/web/index.ts#start" }],
+        dependencies: [
+          {
+            id: "d2",
+            kind: "import",
+            typeOnly: false,
+            specifier: "../../core/index.js",
+            range: { start: 0, end: 20 },
+            target: "module:demo/core/index.ts",
+            bindings: [],
+          },
+        ],
+        references: [],
+      },
+    ],
+  };
+  const intent = analyzeArchitectureIntent(index);
+  assert.equal(intent.modules["module:demo/core/index.ts"]?.role, "main-export");
+  assert.equal(intent.modules["module:demo/apps/web/index.ts"]?.role, "entry-point");
+  assert.equal(intent.groups["core"]?.kind, "foundation");
+  assert.equal(intent.groups["core"]?.mainModulePath, "core/index.ts");
+  assert.match(intent.groups["core"]?.summary ?? "", /feeds web/i);
+
+  const fmap = buildFeatureMap(
+    index,
+    {
+      repository: "demo",
+      revision: "sha256:abc",
+      analyzer: "test",
+      schemaVersion: 1,
+      evidence: "static",
+      entry: "module:demo/apps/web/index.ts#start",
+      direction: "forward",
+      truncated: false,
+      slice: null,
+      steps: [
+        {
+          id: "s1",
+          kind: "entry",
+          symbol: "module:demo/apps/web/index.ts#start",
+          range: { start: 0, end: 5 },
+          label: "start",
+          guards: [],
+          inputs: [],
+        },
+        {
+          id: "s2",
+          kind: "call",
+          target: "module:demo/core/util.ts#fmt",
+          symbol: "module:demo/apps/web/index.ts#start",
+          range: { start: 6, end: 12 },
+          label: "fmt()",
+          guards: [],
+          inputs: [],
+        },
+        {
+          id: "s3",
+          kind: "entry",
+          symbol: "module:demo/core/util.ts#fmt",
+          range: { start: 0, end: 3 },
+          label: "fmt",
+          guards: [],
+          inputs: [],
+        },
+      ],
+    },
+    intent,
+    "Startup",
+  );
+  assert.equal(fmap.title, "Startup");
+  assert.equal(fmap.stages.length, 2);
+  assert.equal(fmap.edges[0]?.crossGroup, true);
+  assert.match(fmap.stages[0]?.narrative ?? "", /Starts at start\(\)/);
 });
