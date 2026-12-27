@@ -1,0 +1,33 @@
+{
+  "name": "codemap",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.2",
+  "engines": {
+    "node": ">=24.15 <25"
+  },
+  "scripts": {
+    "build": "tsc -b apps/cli apps/canvas",
+    "canvas": "tsc -b apps/cli apps/canvas && node apps/cli/dist/canvas.js",
+    "clean": "tsc -b --clean",
+    "typecheck": "tsc -b",
+    "lint": "biome lint --error-on-warnings .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "test": "pnpm build && node --test \"tests/**/*.test.ts\" \"apps/canvas/test/**/*.test.ts\"",
+    "check": "biome check --error-on-warnings . && pnpm typecheck && pnpm test",
+    "analyze": "node apps/cli/dist/index.js",
+    "index": "node apps/cli/dist/index.js --project",
+    "diagnostics": "node apps/cli/dist/index.js --diagnostics",
+    "transaction": "node apps/cli/dist/transaction.js",
+    "evaluate": "node apps/cli/dist/evaluate.js",
+    "benchmark": "pnpm build && node benchmarks/analysis.ts && node benchmarks/project.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@codemap/air": "workspace:*",
+    "@codemap/typescript-analysis": "workspace:*",
+    "@types/node": "24.19.5",
+    "typescript": "catalog:"
+  }
+}

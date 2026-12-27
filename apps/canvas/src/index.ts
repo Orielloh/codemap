@@ -1,0 +1,464 @@
+import { functions, load } from "./data.js";
+import { diagram } from "./diagram.js";
+import { button, el, fileButton, get, icon } from "./dom.js";
+import { basename, type Graph, graphOf, type Lens, matches, pageSize, project } from "./graph.js";
+import { healthPanel } from "./health.js";
+import { inspector } from "./inspector.js";
+import { sandbox } from "./sandbox.js";
+import { moduleOf } from "./trace-map.js";
+import { tracePanel } from "./trace-panel.js";
+
+for (const node of document.querySelectorAll<HTMLElement>("[data-icon]"))
+  node.append(icon(node.dataset["icon"] ?? ""));
+const panel = inspector(beginTrace, (id) => entries?.has(id) ?? false);
+const proposals = sandbox();
+let graph: Graph | undefined;
+let focusKey: string | undefined;
+let page = 0,
+  list = false,
+  lens: Lens = "all";
+const canvas = diagram({
+  open(node) {
+    if (node.file) inspect(node.file.id);
+    else {
+      panel.close();
+      focusKey = node.group.key;
+      page = 0;
+      render(true);
+    }
+  },
+  inspect,
+  bundle(bundle) {
+    if (graph) panel.bundle(graph, bundle.links);
+  },
+});
+const investigation = tracePanel((selection) => {
+  if (selection) {
+    const { model, active } = selection;
+    const file = moduleOf(active.symbol);
+    const owner = model.owners.get(file);
+    const group = focusKey && model.groups.get(focusKey);
+    if (owner) {
+      const position =
+        group === owner
+          ? owner.files.findIndex((f) => f.id === file)
+          : [...model.groups.values()].indexOf(owner);
+      const next = Math.floor(position / pageSize);
+      if ((group && group !== owner) || next !== page) {
+        if (group !== owner) focusKey = undefined;
+        page = next;
+        render(true);
+      }
+    }
+  }
+  canvas.highlight(selection);
+});
+const health = healthPanel(panel, beginTrace, (review) => {
+  if (graph && review) {
+    const first = review.finding.modules[0];
+    const owner = first && graph.owners.get(first);
+    if (owner) {
+      const detail =
+        focusKey === owner.key &&
+        review.finding.modules.every((id) => graph?.owners.get(id) === owner);
+      const position = detail
+        ? owner.files.findIndex((file) => file.id === first)
+        : [...graph.groups.values()].indexOf(owner);
+      const next = Math.floor(position / pageSize);
+      if ((focusKey && !detail) || page !== next) {
+        if (!detail) focusKey = undefined;
+        page = next;
+        render(true);
+      }
+    }
+  }
+  canvas.review(review?.participants.size ? review : undefined);
+});
+get("health").onclick = () => {
+  if (!graph) return;
+  if (health.active()) {
+    health.close();
+    return;
+  }
+  investigation.close();
+  panel.close();
+  if (list) {
+    list = false;
+    page = 0;
+    render(true);
+  }
+  void health.open(graph);
+};
+function beginTrace(entry: string) {
+  if (!graph) return;
+  health.close();
+  panel.close();
+  if (list) {
+    list = false;
+    page = 0;
+    render(true);
+  }
+  void investigation.start(graph, { entry, direction: "forward" });
+}
+function inspect(id: string, symbol?: string) {
+  if (health.active()) {
+    health.inspect(id, symbol);
+    return;
+  }
+  if (investigation.active()) {
+    investigation.inspect(id, symbol);
+    return;
+  }
+  const file = graph?.files.get(id);
+  if (graph && file) {
+    if (matchMedia("(max-width:800px)").matches) get("explorer").classList.remove("open");
+    panel.inspect(graph, file, symbol);
+  }
+}
+
+function tree(model: Graph) {
+  const tree = get("tree");
+  const opened = new Set([...tree.querySelectorAll("details[open]")].map((d) => d.id));
+  const fresh = !tree.children.length;
+  tree.replaceChildren();
+  const dirs = new Map<string, HTMLElement>();
+  function folder(name: string, key: string, parent: HTMLElement, expand: boolean) {
+    const details = el("details");
+    details.id = `dir:${key}`;
+    details.open = fresh ? expand : opened.has(details.id);
+    const header = el("summary");
+    header.append(icon("right"), icon("folder"), el("span", "label", name));
+    details.append(header);
+    parent.append(details);
+    return details;
+  }
+  for (const group of model.groups.values()) {
+    const prefix = group.key.split("/").slice(0, -1).join("/");
+    let parent = tree;
+    if (prefix) {
+      parent = dirs.get(prefix) ?? folder(prefix, prefix, tree, true);
+      dirs.set(prefix, parent);
+    }
+    const dir = folder(
+      group.name,
+      group.key,
+      parent,
+      group.files.length < 5 || prefix === "packages",
+    );
+    let shown = 0;
+    const more = button("Show more", append, "link");
+    function append() {
+      more.remove();
+      for (const file of group.files.slice(shown, shown + 50)) {
+        const b = fileButton(basename(file.path), () => inspect(file.id));
+        b.dataset["id"] = file.id;
+        b.title = file.path;
+        dir.append(b);
+      }
+      shown += 50;
+      if (shown < group.files.length) dir.append(more);
+    }
+    dir.ontoggle = () => {
+      if (dir.open && !shown) append();
+    };
+    if (dir.open) append();
+  }
+}
+function render(refit: boolean): void {
+  if (!graph) return;
+  const model = graph;
+  const group = focusKey ? model.groups.get(focusKey) : undefined;
+  if (!group) focusKey = undefined;
+  const pages = get("pages"),
+    back = get("back"),
+    rows = get("rows");
+  back.hidden = !group;
+  back.replaceChildren(icon("back"), `Architecture / ${group?.name ?? ""}`);
+  rows.hidden = !list;
+  get("workspace").classList.toggle("listing", list);
+  get("map").setAttribute("aria-pressed", String(!list));
+  get("list").setAttribute("aria-pressed", String(list));
+  let count: number;
+  if (list) {
+    const links = model.links.filter(
+      (l) => (!group || model.owners.get(l.from.id) === group) && matches(l, lens),
+    );
+    count = Math.ceil(links.length / 60);
+    if (page >= count) page = 0;
+    rows.scrollTop = 0;
+    rows.replaceChildren(el("h3", "", `${links.length} declarations · source → target`));
+    for (const link of links.slice(page * 60, page * 60 + 60)) {
+      const b = button(link.from.path, () => panel.bundle(model, [link]), "listrow");
+      b.append(
+        el("small", "", link.declaration.kind),
+        icon("arrow"),
+        el("span", "label", link.to?.path ?? `${link.declaration.specifier} · unresolved`),
+      );
+      rows.append(b);
+    }
+    if (!links.length) rows.append(el("p", "", "No declarations match this view."));
+  } else {
+    count = Math.ceil((group?.files.length ?? model.groups.size) / pageSize);
+    if (page >= count) page = 0;
+    canvas.show(project(model, group, page), refit);
+  }
+  pages.hidden = count <= 1;
+  const prev = button(
+    "",
+    () => {
+      page--;
+      render(true);
+    },
+    "",
+    "back",
+  );
+  const next = button(
+    "",
+    () => {
+      page++;
+      render(true);
+    },
+    "",
+    "arrow",
+  );
+  prev.disabled = page === 0;
+  next.disabled = page >= count - 1;
+  prev.setAttribute("aria-label", "Previous page");
+  next.setAttribute("aria-label", "Next page");
+  pages.replaceChildren(prev, `${page + 1} / ${count}`, next);
+}
+function overview() {
+  focusKey = undefined;
+  page = 0;
+  panel.close();
+  render(true);
+}
+get("back").onclick = overview;
+get("map").onclick = () => {
+  list = false;
+  page = 0;
+  render(true);
+};
+get("list").onclick = () => {
+  list = true;
+  page = 0;
+  render(false);
+};
+get("lens").onchange = (e) => {
+  if (!(e.target instanceof HTMLSelectElement)) return;
+  const value = e.target.value;
+  if (value === "all" || value === "imports" || value === "exports" || value === "types") {
+    lens = value;
+    canvas.filter(lens);
+    if (list) {
+      page = 0;
+      render(false);
+    }
+  }
+};
+get("collapse").onclick = () => {
+  const folders = document.querySelectorAll("details");
+  const expand = ![...folders].some((f) => f.open);
+  for (const folder of folders) folder.open = expand;
+  get("collapse").title = expand ? "Collapse all" : "Expand all";
+  get("collapse").setAttribute("aria-label", get("collapse").title);
+};
+get("hide").onclick = () => {
+  get("explorer").classList.remove("open");
+  get("explorer").classList.add("hidden");
+};
+get("show").onclick = () => {
+  get("explorer").classList.remove("hidden");
+  get("explorer").classList.add("open");
+};
+
+const palette = document.querySelector("dialog#palette");
+const query = document.querySelector("input#query");
+const shortcuts = document.querySelector("dialog#shortcuts");
+let tracing = false;
+let entries: Set<string> | undefined;
+let lookup: AbortController | undefined;
+async function loadEntries(model: Graph) {
+  lookup?.abort();
+  const controller = new AbortController();
+  lookup = controller;
+  try {
+    const ids = await functions(model, controller.signal);
+    if (controller.signal.aborted) return;
+    entries = ids;
+    get("trace").title = "Trace a function";
+    if (tracing && palette instanceof HTMLDialogElement && palette.open) search();
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    const reason = error instanceof Error ? error.message : "Entries unavailable.";
+    get("trace").title = reason;
+    if (tracing) get("results").textContent = reason;
+  } finally {
+    if (lookup === controller) lookup = undefined;
+  }
+}
+function search() {
+  if (!graph || !(query instanceof HTMLInputElement) || !(palette instanceof HTMLDialogElement))
+    return;
+  const term = query.value.trim().toLowerCase();
+  const results = get("results");
+  results.replaceChildren();
+  if (tracing && !entries) {
+    results.append(el("p", "", "Finding functions…"));
+    return;
+  }
+  for (const file of graph.files.values()) {
+    const go = (id?: string) => {
+      palette.close();
+      if (tracing && id) {
+        beginTrace(id);
+        return;
+      }
+      inspect(file.id, id);
+    };
+    if (!tracing && file.path.toLowerCase().includes(term))
+      results.append(fileButton(file.path, () => go()));
+    if (term || tracing)
+      for (const s of file.symbols) {
+        if (tracing && !entries?.has(s.id)) continue;
+        if (
+          s.name.toLowerCase().includes(term) ||
+          (tracing && file.path.toLowerCase().includes(term))
+        )
+          results.append(button(`${s.name}  ·  ${file.path}`, () => go(s.id), "link", "code"));
+        if (results.children.length >= 60) break;
+      }
+    if (results.children.length >= 60) {
+      results.append(el("p", "", "Refine your search for more results."));
+      break;
+    }
+  }
+  if (!results.childElementCount) results.append(el("p", "", "No matching modules or symbols."));
+}
+function openPalette(forTrace: boolean) {
+  tracing = forTrace;
+  if (query instanceof HTMLInputElement && palette instanceof HTMLDialogElement) {
+    query.placeholder = tracing ? "Choose a function to trace" : "Search paths and symbols";
+    query.setAttribute("aria-label", query.placeholder);
+    query.value = "";
+    search();
+    palette.showModal();
+    query.focus();
+    if (tracing && graph && !entries && !lookup) void loadEntries(graph);
+  }
+}
+get("search").onclick = () => openPalette(investigation.active());
+get("entry").onclick = get("trace").onclick = () => openPalette(true);
+get("help").onclick = () => {
+  if (shortcuts instanceof HTMLDialogElement) shortcuts.showModal();
+};
+if (query instanceof HTMLInputElement) {
+  query.oninput = search;
+  query.onkeydown = (e) => {
+    const first = document.querySelector<HTMLButtonElement>("#results button");
+    if (e.key === "Enter") {
+      e.preventDefault();
+      first?.click();
+    }
+    if (e.key === "ArrowDown") first?.focus();
+  };
+}
+for (const d of document.querySelectorAll("dialog"))
+  d.onclick = (e) => {
+    if (e.target === d) d.close();
+  };
+document.onkeydown = (e) => {
+  if (document.querySelector("dialog[open]")) return;
+  if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+    e.preventDefault();
+    get("search").click();
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.target instanceof HTMLSelectElement) return;
+  if (e.key === "Escape") {
+    if (!get("inspector").hidden) panel.close();
+    else if (investigation.active()) investigation.close();
+    else if (health.active()) health.close();
+    else if (focusKey) overview();
+  } else if (e.key.toLowerCase() === "f") canvas.fit();
+  else if (e.key === "+" || e.key === "=") get("in").click();
+  else if (e.key === "-") get("out").click();
+};
+
+let active: AbortController | undefined;
+const message = get("message"),
+  status = get("status"),
+  refresh = get("refresh");
+async function update(force = false) {
+  if (active) return;
+  const request = new AbortController();
+  active = request;
+  if (force || !graph) {
+    status.textContent = "Indexing";
+    status.className = "";
+    refresh.classList.add("busy");
+  }
+  refresh.title = "Cancel refresh";
+  refresh.setAttribute("aria-label", refresh.title);
+  try {
+    const index = await load(graph?.index.revision ?? "", force, request.signal);
+    if (index) {
+      const initial = !graph;
+      lookup?.abort();
+      entries = undefined;
+      investigation.close();
+      health.close();
+      get("health").removeAttribute("disabled");
+      if (tracing && palette instanceof HTMLDialogElement) palette.close();
+      get("trace").removeAttribute("disabled");
+      panel.close();
+      graph = graphOf(index);
+      void loadEntries(graph);
+      get("repo").textContent = index.repository;
+      get("revision").replaceChildren(icon("repo"), index.revision.slice(7, 17));
+      get("revision").title = index.revision;
+      const symbols = graph.symbols.size;
+      const gaps = graph.links.filter((l) => !l.to).length;
+      const modules = index.modules.length;
+      const links = graph.links.length;
+      get("stats").textContent = [
+        `${modules} ${modules === 1 ? "module" : "modules"}`,
+        `${symbols} ${symbols === 1 ? "symbol" : "symbols"}`,
+        `${links} ${links === 1 ? "dependency" : "dependencies"}`,
+        `${gaps} unresolved`,
+      ].join("   ·   ");
+      tree(graph);
+      if (palette instanceof HTMLDialogElement && palette.open) search();
+      render(initial);
+    }
+    message.hidden = !!graph?.files.size;
+    message.textContent = "No indexed modules.";
+    status.textContent = "Live";
+    status.className = "live";
+    proposals.update(graph, true);
+  } catch (error) {
+    proposals.update(graph, false);
+    status.textContent = graph ? "Stale" : "Unavailable";
+    status.className = "stale";
+    message.hidden = false;
+    message.textContent = request.signal.aborted
+      ? "Refresh canceled."
+      : error instanceof Error
+        ? error.message
+        : "Index unavailable.";
+    message.append(button("Retry", () => update(true), "link"));
+  } finally {
+    refresh.classList.remove("busy");
+    refresh.title = "Reindex project";
+    refresh.setAttribute("aria-label", refresh.title);
+    active = undefined;
+  }
+}
+refresh.onclick = () => {
+  if (active) active.abort();
+  else void update(true);
+};
+void update();
+setInterval(() => {
+  if (!document.hidden && !active) void update();
+}, 10000);

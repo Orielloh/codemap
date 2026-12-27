@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true,
+    "tsBuildInfoFile": "./node_modules/.cache/checks.tsbuildinfo"
+  },
+  "include": ["tests/**/*.ts", "benchmarks/**/*.ts"],
+  "references": [
+    { "path": "./packages/air" },
+    { "path": "./packages/typescript-analysis" },
+    { "path": "./apps/cli" },
+    { "path": "./apps/canvas" },
+    { "path": "./apps/canvas/tsconfig.test.json" }
+  ]
+}

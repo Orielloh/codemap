@@ -1,0 +1,8 @@
+{
+  "name": "@codemap/canvas",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@codemap/air": "workspace:*"
+  }
+}

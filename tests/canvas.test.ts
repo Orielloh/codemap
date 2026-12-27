@@ -1,0 +1,86 @@
+import { strict as assert } from "node:assert";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { test } from "node:test";
+import { TypeScriptProject } from "@codemap/typescript-analysis";
+
+test("canvas publishes complete revisions and serves only their indexed source", {
+  timeout: 20000,
+}, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "codemap-canvas-"));
+  const files = new Map([
+    ["tsconfig.json", '{"files":["entry.ts"]}'],
+    ["entry.ts", "export const greeting = () => 'private text';"],
+    ["hidden.ts", "export const unrelated = true;"],
+  ]);
+  for (const [path, text] of files) writeFileSync(join(root, path), text);
+  const child = spawn(process.execPath, [resolve("apps/cli/dist/canvas.js"), "example"], {
+    cwd: root,
+    env: { ...process.env, CODEMAP_PORT: "0" },
+    timeout: 15000,
+  });
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const terminated = once(child, "exit");
+      child.kill();
+      await terminated;
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+  const [message] = await once(child.stdout, "data", { signal: AbortSignal.timeout(8000) });
+  const url = String(message).match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
+  assert.ok(url);
+  const get = (path: string) =>
+    fetch(url + path, {
+      headers: { "Sec-Fetch-Site": "same-origin", "X-CodeMap": "canvas" },
+      signal: t.signal,
+    });
+  assert.equal((await fetch(url + "index")).status, 403);
+  assert.equal((await get("package.json")).status, 404);
+  assert.equal((await get("dist/index.js")).status, 200);
+  const home = await get("");
+  assert.match(await home.text(), /type="importmap".+\/air\/index.js/);
+  assert.match(home.headers.get("content-security-policy") ?? "", /script-src 'self' 'sha256-/);
+  assert.equal((await get("air/index.js")).status, 200);
+  assert.equal((await get("air/proposal.js")).status, 200);
+  assert.equal((await get("air/proposal.ts")).status, 404);
+  const expected = new TypeScriptProject("example").index(files);
+  const snapshot = await (await get("index")).text();
+  assert.doesNotMatch(snapshot, /private text/);
+  assert.deepEqual(JSON.parse(snapshot), expected);
+  const module = expected.modules[0];
+  assert.ok(module);
+  const revision = encodeURIComponent(expected.revision);
+  const diagnostics = `diagnostics?revision=${revision}`;
+  assert.equal((await fetch(url + diagnostics)).status, 403);
+  const report = await get(diagnostics);
+  assert.equal(report.status, 200);
+  assert.deepEqual(
+    await report.json(),
+    new TypeScriptProject("example").analyze(files).diagnostics(),
+  );
+  const entry = module.symbols[0]?.id;
+  assert.ok(entry);
+  assert.deepEqual(await (await get(`functions?revision=${revision}`)).json(), [entry]);
+  const path = `trace?revision=${revision}&entry=${encodeURIComponent(entry)}&direction=`;
+  const trace = new TypeScriptProject("example")
+    .analyze(files)
+    .trace({ entry, direction: "forward" });
+  assert.deepEqual(await (await get(path + "forward")).json(), trace);
+  assert.equal((await get(path + "invalid")).status, 400);
+  assert.equal((await get(path + "forward&criterion=missing")).status, 422);
+  const source = `source?revision=${revision}&id=${encodeURIComponent(module.id)}`;
+  assert.equal((await get(`source?revision=${revision}&id=hidden.ts`)).status, 404);
+  assert.equal((await get("index?revision=" + revision)).status, 204);
+  writeFileSync(join(root, "entry.ts"), "const broken = ;");
+  assert.equal((await get("index")).status, 422);
+  assert.equal(await (await get(source)).text(), files.get("entry.ts"));
+  writeFileSync(join(root, "entry.ts"), "export const recovered = 1;");
+  assert.equal((await get("index?revision=" + revision)).status, 200);
+  assert.equal((await get(source)).status, 409);
+  assert.equal((await get(diagnostics)).status, 409);
+  assert.equal((await get(path + "forward")).status, 409);
+});

@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - packages/*
+
+catalog:
+  typescript: 6.0.3
+
+engineStrict: true
+strictPeerDependencies: true
+saveExact: true

@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+.pnpm-store/
+.env
+.env.*
+!.env.example
+.DS_Store
+.playwright-cli/
+output/playwright/
+Thumbs.db

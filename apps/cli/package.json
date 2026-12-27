@@ -1,0 +1,11 @@
+{
+  "name": "@codemap/cli",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "codemap": "./dist/index.js"
+  },
+  "dependencies": {
+    "@codemap/typescript-analysis": "workspace:*"
+  }
+}

@@ -1,0 +1,318 @@
+import { strict as assert } from "node:assert";
+import { test } from "node:test";
+import type { IndexedModule, ModuleDependency, ProjectIndex, Step } from "@codemap/air";
+import { diagnose, Proposal, proposalBase } from "@codemap/air";
+import { validTrace } from "../dist/data.js";
+import { graphOf, layout, matches, pageSize, project } from "../dist/graph.js";
+import { healthModel, validReport } from "../dist/health-model.js";
+import { describe, visibleComponents, wires } from "../dist/proposal-view.js";
+import { routes } from "../dist/routes.js";
+import { traceMap } from "../dist/trace-map.js";
+import { sourceSegments } from "../dist/trace-source.js";
+
+function dependency(
+  id: string,
+  target: string | null,
+  kind: ModuleDependency["kind"] = "import",
+): ModuleDependency {
+  return {
+    id,
+    target,
+    specifier: target ?? "external",
+    kind,
+    typeOnly: false,
+    range: { start: 0, end: 10 },
+    bindings: [],
+  };
+}
+
+function file(id: string, dependencies: ModuleDependency[] = []): IndexedModule {
+  return {
+    id,
+    path: id,
+    config: "tsconfig.json",
+    length: 100,
+    dependencies,
+    symbols: [],
+    exports: [],
+    references: [],
+  };
+}
+
+function index(modules: IndexedModule[]): ProjectIndex {
+  return {
+    repository: "example",
+    revision: "fixture",
+    analyzer: "test",
+    schemaVersion: 2,
+    scope: "typescript-project",
+    evidence: "static",
+    config: "tsconfig.json",
+    modules,
+  };
+}
+
+test("bundling preserves parallel evidence, direction and gaps across drill-down", () => {
+  const graph = graphOf(
+    index([
+      file("a/entry.ts", [
+        dependency("first", "b/api.ts"),
+        dependency("second", "b/api.ts", "re-export"),
+        dependency("internal", "a/util.ts"),
+        dependency("external", null),
+      ]),
+      file("a/util.ts"),
+      file("b/api.ts", [dependency("reverse", "a/entry.ts")]),
+    ]),
+  );
+  const view = project(graph, undefined, 0);
+  assert.deepEqual(
+    view.bundles.map((b) => [b.from, b.to, b.links.map((l) => l.declaration.id)]),
+    [
+      ["a", "b", ["first", "second"]],
+      ["b", "a", ["reverse"]],
+    ],
+  );
+  assert.equal(graph.links.length, 5);
+  assert.equal(graph.incoming.get("b/api.ts")?.length, 2);
+  assert.equal(graph.links.filter((l) => matches(l, "exports"))[0]?.declaration.id, "second");
+  const detail = project(graph, graph.groups.get("a"), 0);
+  assert.deepEqual(
+    detail.bundles.map((b) => b.links[0]?.declaration.id),
+    ["internal"],
+  );
+  for (const vertical of [false, true]) {
+    const boxes = layout(view, vertical);
+    const paths = routes(boxes, view.bundles, vertical ? 96 : 232);
+    assert.equal(paths.length, 2);
+    assert.notEqual(paths[0]?.d, paths[1]?.d);
+    for (const path of paths) assert.doesNotMatch(path.d, /NaN|Infinity/);
+  }
+});
+
+test("page bounds never manufacture an endpoint or drop an off-page declaration from the index", () => {
+  const modules = Array.from({ length: pageSize + 1 }, (_, i) =>
+    file(`src/${i}.ts`, [dependency(String(i), `src/${pageSize}.ts`)]),
+  );
+  const graph = graphOf(index(modules));
+  const group = graph.groups.get("src");
+  const first = project(graph, group, 0);
+  assert.equal(layout(first).size, pageSize);
+  assert.equal(first.bundles.length, 0);
+  assert.equal(project(graph, group, 1).nodes.length, 1);
+  assert.equal(graph.links.length, modules.length);
+});
+
+test("trace projection uses actual call sites and maps nested evidence to each operation", () => {
+  const model = graphOf(
+    index([
+      file("a/start.ts", [dependency("import", "b/barrel.ts")]),
+      file("b/barrel.ts"),
+      file("c/end.ts"),
+    ]),
+  );
+  const decision: Step = {
+    id: "check",
+    symbol: "a/start.ts#submit",
+    label: "ok",
+    kind: "decision",
+    range: { start: 1, end: 3 },
+    guards: [],
+    inputs: [],
+  };
+  const call: Step = {
+    ...decision,
+    id: "send",
+    label: "send()",
+    kind: "call",
+    range: { start: 12, end: 18 },
+    guards: [{ decision: "check", branch: "true" }],
+    target: "c/end.ts#send",
+  };
+  const exit: Step = {
+    ...decision,
+    id: "end",
+    kind: "return",
+    label: "return send()",
+    range: { start: 5, end: 18 },
+    inputs: ["send"],
+  };
+  const steps = [decision, call, exit];
+  const view = project(model, undefined, 0);
+  const selected = traceMap(view, { model, steps, active: decision, choose: () => assert.fail() });
+  assert.deepEqual(selected.edges, [{ from: "a", to: "c", sites: [call], active: true }]);
+  assert.equal(selected.participants.has("b"), false);
+  assert.deepEqual(
+    view.bundles.map((b) => b.to),
+    ["b"],
+  );
+  assert.deepEqual(sourceSegments(steps, 5, 19), [
+    { from: 5, to: 12, matches: [exit] },
+    { from: 12, to: 18, matches: [call, exit] },
+    { from: 18, to: 19, matches: [] },
+  ]);
+});
+
+test("the browser rejects stale evidence, dangling links and malformed source ranges", () => {
+  const entry = "a.ts#start";
+  const model = graphOf(
+    index([{ ...file("a.ts"), symbols: [{ id: entry, name: "start", declarations: [] }] }]),
+  );
+  const query = { entry, direction: "forward" } as const;
+  const root: Step = {
+    kind: "entry",
+    symbol: entry,
+    id: "root",
+    label: "start",
+    range: { start: 9, end: 14 },
+    guards: [],
+    inputs: [],
+  };
+  const trace = {
+    ...query,
+    repository: "example",
+    analyzer: "test",
+    revision: "fixture",
+    schemaVersion: 1,
+    evidence: "static",
+    steps: [root],
+    truncated: false,
+    slice: null,
+  };
+  assert.ok(validTrace(trace, model, query));
+  assert.ok(!validTrace({ ...trace, revision: "previous" }, model, query));
+  for (const invalid of [
+    { range: { start: 1, end: 101 } },
+    { id: "root" },
+    { inputs: ["missing"] },
+    { kind: "call", target: "missing" },
+    { guards: [{ decision: "root", branch: "true" }] },
+  ]) {
+    assert.ok(
+      !validTrace(
+        { ...trace, steps: [root, { ...root, id: "exit", kind: "return", ...invalid }] },
+        model,
+        query,
+      ),
+    );
+  }
+});
+
+test("health binds findings to the captured graph, rejects stale evidence and prioritizes violations", () => {
+  const graph = graphOf(
+    index([file("a/entry.ts", [dependency("uses", "b/api.ts")]), file("b/api.ts")]),
+  );
+  const report = diagnose(graph.index, {
+    policy: {
+      boundaries: [{ from: "a", to: "b", level: "required", reason: "Use a contract." }],
+      roles: [],
+      workflows: [],
+    },
+    clones: [],
+    forward: () => undefined,
+  });
+  assert.ok(validReport(report, graph));
+  const review = healthModel(graph, report).results[0];
+  assert.equal(review?.finding.rule, "denied");
+  assert.deepEqual(review?.participants, new Set(["a/entry.ts", "b/api.ts", "a", "b"]));
+  assert.deepEqual(review?.links, new Set(["uses"]));
+  for (const patch of [
+    { revision: "old" },
+    { repository: "other" },
+    { profiles: [] },
+    { rules: {} },
+    { findings: [{ ...report.findings[0], links: ["missing"] }] },
+    { findings: [{ ...report.findings[0], symbols: ["missing"] }] },
+    { findings: [{ ...report.findings[0], rule: "constructor" }] },
+  ]) {
+    assert.equal(validReport({ ...report, ...patch }, graph), false);
+  }
+});
+
+test("workflow filters retain module context without attributing unrelated functions to the workflow", () => {
+  const symbols = ["submit", "discount", "other"].map((name) => ({
+    id: "a.ts#" + name,
+    name,
+    declarations: [],
+  }));
+  const graph = graphOf(index([{ ...file("a.ts"), symbols }]));
+  const report = diagnose(graph.index, {
+    policy: {
+      boundaries: [],
+      roles: [],
+      workflows: [{ name: "Submit", file: "a.ts", symbol: "submit" }],
+    },
+    clones: [["a.ts#discount", "a.ts#other"]],
+    forward: (entry) => ({
+      repository: "example",
+      analyzer: "test",
+      revision: "fixture",
+      schemaVersion: 1,
+      evidence: "static",
+      entry,
+      direction: "forward",
+      steps: [
+        {
+          kind: "entry",
+          symbol: entry,
+          id: "root",
+          label: "submit",
+          range: { start: 1, end: 6 },
+          guards: [],
+          inputs: [],
+        },
+      ],
+      truncated: false,
+      slice: null,
+    }),
+  });
+  assert.ok(validReport(report, graph));
+  const model = healthModel(graph, report);
+  assert.deepEqual(model.contributions.get("a.ts#submit"), ["Submit"]);
+  assert.deepEqual(model.peers.get("a.ts")?.names, new Set(["Submit"]));
+  assert.deepEqual(model.results.find((r) => r.finding.rule === "similar")?.names, new Set());
+});
+
+test("the proposed view separates a removed declaration from a surviving parallel import and leaves the base intact", () => {
+  const source = index([
+    file("start.ts", [dependency("a", "api.ts"), dependency("b", "api.ts")]),
+    file("api.ts"),
+  ]);
+  const report = diagnose(source, {
+    policy: { workflows: [], roles: [], boundaries: [] },
+    clones: [],
+    forward: () => undefined,
+  });
+  const draft = new Proposal(
+    proposalBase(source, report),
+    "Retire the first link",
+    "Check API consumers.",
+  );
+  const visible = visibleComponents(draft, ["start.ts", "api.ts"]);
+  assert.equal(draft.head, 0);
+  const change = draft.record({ kind: "disconnect", link: "a" });
+  assert.match(describe(draft, change), /start.ts → api.ts/);
+  assert.deepEqual(
+    wires(draft, draft.design, visible.ids).map((w) => [w.status, w.ids]),
+    [
+      ["removed", ["a"]],
+      ["indexed", ["b"]],
+    ],
+  );
+  assert.deepEqual(wires(draft, draft.at(0), visible.ids)[0]?.ids, ["a", "b"]);
+  assert.deepEqual(wires(draft, draft.design, ["start.ts"]), []);
+  draft.undo();
+  assert.deepEqual(visibleComponents(draft, []).ids, []);
+});
+
+test("the design board can resurface an older component while keeping alternatives isolated", () => {
+  const draft = new Proposal(proposalBase(), "Review a large draft", "Compare branches.");
+  for (let i = 0; i < 30; i++) draft.record({ kind: "component", path: "component-" + i });
+  const view = visibleComponents(draft, ["component:1"]);
+  assert.equal(view.total, 30);
+  assert.equal(view.ids.length, 24);
+  assert.equal(view.ids.at(-1), "component:1");
+  draft.select(0);
+  draft.record({ kind: "component", path: "replacement" });
+  assert.deepEqual(visibleComponents(draft, view.ids).ids, ["component:31"]);
+});

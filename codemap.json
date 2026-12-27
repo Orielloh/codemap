@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "boundaries": [
+    {
+      "from": "packages/air",
+      "to": "apps",
+      "level": "required",
+      "reason": "Core architectural representations must remain independent of application entry points."
+    },
+    {
+      "from": "packages/air",
+      "to": "packages/typescript-analysis",
+      "level": "required",
+      "reason": "AIR must not depend on its language adapter."
+    },
+    {
+      "from": "apps/canvas",
+      "to": "packages/typescript-analysis",
+      "level": "required",
+      "reason": "Browser code consumes AIR contracts and must not import the compiler adapter."
+    }
+  ],
+  "workflows": [
+    {
+      "name": "Selected file capture",
+      "file": "apps/cli/src/read-selection.ts",
+      "symbol": "readSelection"
+    },
+    {
+      "name": "Project analysis",
+      "file": "packages/typescript-analysis/src/project.ts",
+      "symbol": "TypeScriptProject#analyze"
+    },
+    { "name": "Canvas refresh", "file": "apps/cli/src/canvas.ts", "symbol": "refresh" },
+    { "name": "Function tracing", "file": "packages/air/src/trace.ts", "symbol": "traceFunctions" },
+    {
+      "name": "Architectural diagnostics",
+      "file": "packages/air/src/diagnostics.ts",
+      "symbol": "diagnose"
+    },
+    {
+      "name": "Controlled implementation",
+      "file": "apps/cli/src/transaction.ts",
+      "symbol": "execute"
+    },
+    {
+      "name": "Architectural evaluation",
+      "file": "apps/cli/src/evaluate.ts",
+      "symbol": "evaluate"
+    }
+  ],
+  "roles": [
+    {
+      "file": "apps/cli/src/index.ts",
+      "kind": "external",
+      "reason": "Command line entry invoked by workspace scripts."
+    },
+    {
+      "file": "apps/cli/src/transaction.ts",
+      "kind": "external",
+      "reason": "Local review, approval and recovery entry invoked by the transaction command."
+    },
+    {
+      "file": "apps/cli/src/evaluate.ts",
+      "kind": "external",
+      "reason": "Local evaluation entry invoked by the evaluate command."
+    },
+    {
+      "file": "apps/cli/src/suite-reporter.ts",
+      "kind": "infrastructure",
+      "reason": "Loaded by Node as a test reporter for baseline and candidate runs."
+    },
+    {
+      "file": "apps/canvas/src/index.ts",
+      "kind": "external",
+      "reason": "Browser entry loaded from index.html."
+    },
+    {
+      "file": "benchmarks/project.ts",
+      "kind": "infrastructure",
+      "reason": "Invoked directly by the project regression benchmark."
+    }
+  ]
+}

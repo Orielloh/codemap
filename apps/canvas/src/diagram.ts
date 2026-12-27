@@ -1,0 +1,358 @@
+import { button, category, el, fileButton, get, icon, svg } from "./dom.js";
+import {
+  type Box,
+  type Bundle,
+  basename,
+  type Lens,
+  layout,
+  matches,
+  maxRows,
+  type Node,
+  type Point,
+  type Projection,
+  portraitWidth,
+  width,
+} from "./graph.js";
+import type { Review } from "./health-model.js";
+import { routes } from "./routes.js";
+
+import { type CallEdge, moduleOf, type TraceSelection, traceMap } from "./trace-map.js";
+
+interface Actions {
+  open: (node: Node) => void;
+  inspect: (file: string, symbol?: string) => void;
+  bundle: (bundle: Bundle) => void;
+}
+
+export function diagram(actions: Actions) {
+  get("viewport").tabIndex = 0;
+  const viewport = get("viewport"),
+    world = get("world"),
+    mini = get("mini");
+  const portrait = matchMedia("(max-width: 660px)");
+  const pins = new Map<string, Point>();
+  const orient = ({ x, y }: Point) => (portrait.matches ? { x: y, y: x } : { x, y });
+  const span = () => (portrait.matches ? portraitWidth : width);
+  let paths: ReturnType<typeof routes<Bundle | CallEdge>> = [];
+  let selection: TraceSelection | undefined;
+  let review: Review | undefined;
+  let boxes = new Map<string, Box>();
+  let graph: Projection = { nodes: [], bundles: [] };
+  let lens: Lens = "all";
+  let offset = { x: 0, y: 0 },
+    scale = 1;
+  let drag: { origin: Point; initial: Point; key?: string; moved: boolean } | undefined;
+  const bounds = () => {
+    const list = [...boxes.values()];
+    const labels = paths.map((p) => p.label);
+    const x = Math.min(...list.map((b) => b.x), ...labels.map((p) => p.x - 12));
+    const y = Math.min(...list.map((b) => b.y), ...labels.map((p) => p.y - 12));
+    const w = Math.max(...list.map((b) => b.x + span()), ...labels.map((p) => p.x + 12)) - x;
+    const h = Math.max(...list.map((b) => b.y + b.height), ...labels.map((p) => p.y + 12)) - y;
+    return portrait.matches ? { x: y, y: x, w: h, h: w } : { x, y, w, h };
+  };
+  function transform() {
+    world.style.transform = `translate(${offset.x}px,${offset.y}px) scale(${scale})`;
+    viewport.style.backgroundPosition = `${offset.x}px ${offset.y}px`;
+    viewport.style.backgroundSize = `${22 * scale}px ${22 * scale}px`;
+    viewport.classList.toggle("compact", scale < 0.62);
+    viewport.classList.toggle("vertical", portrait.matches);
+    get("percent").textContent = `${Math.round(scale * 100)}%`;
+    mini.replaceChildren();
+    if (!boxes.size) return;
+    const { x, y, w, h } = bounds();
+    mini.setAttribute("viewBox", `${x - 95} ${y - 85} ${w + 190} ${h + 170}`);
+    for (const node of graph.nodes) {
+      const box = boxes.get(node.key);
+      if (box)
+        mini.append(
+          svg("rect", {
+            ...orient(box),
+            width: portrait.matches ? box.height : width,
+            height: portrait.matches ? portraitWidth : box.height,
+            rx: 10,
+            class: category(node.group.name),
+          }),
+        );
+    }
+    mini.append(
+      svg("rect", {
+        x: -offset.x / scale,
+        y: -offset.y / scale,
+        width: viewport.clientWidth / scale,
+        height: viewport.clientHeight / scale,
+        class: "window",
+      }),
+    );
+  }
+  function fit() {
+    if (!boxes.size || !viewport.clientWidth) return;
+    const { x, y, w, h } = bounds();
+    const vw = viewport.clientWidth,
+      vh = viewport.clientHeight;
+    const detail = !!graph.nodes[0]?.file;
+    scale = Math.max(
+      0.2,
+      Math.min(1.15, (vw - (portrait.matches ? 24 : 90)) / w, (vh - (detail ? 205 : 155)) / h),
+    );
+    offset = {
+      x: vw / 2 - (x + w / 2) * scale,
+      y: vh / 2 + (detail ? 24 : 0) - (y + h / 2) * scale,
+    };
+    transform();
+  }
+  function zoom(next: number, x = viewport.clientWidth / 2, y = viewport.clientHeight / 2) {
+    next = Math.min(2, Math.max(0.2, next));
+    offset = { x: x - ((x - offset.x) * next) / scale, y: y - ((y - offset.y) * next) / scale };
+    scale = next;
+    transform();
+  }
+  function drawEdges() {
+    const layer = svg("svg", { class: "wires", width: 1, height: 1 });
+    const overlay = selection && traceMap(graph, selection);
+    const edges: (Bundle | CallEdge)[] = overlay?.edges ?? graph.bundles;
+    paths = routes(boxes, edges, span());
+    for (const { bundle, d, sx, sy, ex, ey, dir, label } of paths) {
+      const calls = "sites" in bundle ? bundle : undefined;
+      const links =
+        "links" in bundle
+          ? bundle.links.filter((link) =>
+              review ? review.links.has(link.declaration.id) : matches(link, lens),
+            )
+          : [];
+      const count = calls?.sites.length ?? links.length;
+      if (!count) continue;
+      const g = svg("g", {
+        class: calls
+          ? "wire call" + (calls.active ? " current" : "")
+          : review
+            ? "wire evidence"
+            : "wire",
+        tabindex: 0,
+        role: "button",
+        "aria-label": `${bundle.from} to ${bundle.to}, ${count} ${calls ? "call sites" : "declarations"}`,
+      });
+      const open = () => {
+        if (calls) {
+          selection?.choose(calls.sites);
+          return;
+        }
+        actions.bundle({ from: bundle.from, to: bundle.to, links });
+        g.classList.add("selected");
+      };
+      g.onclick = open;
+      g.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          open();
+        }
+      };
+      const dash =
+        !calls && links.every((l) => l.declaration.kind === "re-export") ? "6 4" : "none";
+      g.append(
+        svg("path", { d, class: "halo" }),
+        svg("path", { d, class: "line", "stroke-dasharray": dash }),
+        svg("path", { d, class: "hit" }),
+        svg("circle", { cx: sx, cy: sy, r: 4 }),
+        svg("path", { d: `M${ex} ${ey} l${-9 * dir} -5 v10Z`, class: "arrow" }),
+      );
+      if (portrait.matches) g.setAttribute("transform", "matrix(0 1 1 0 0 0)");
+      const text = svg("text", { x: label.x, y: label.y + 4, "text-anchor": "middle" });
+      if (portrait.matches)
+        text.setAttribute("transform", `matrix(0 1 1 0 ${label.x - label.y} ${label.y - label.x})`);
+      text.textContent = String(count);
+      const half = Math.max(11, text.textContent.length * 5 + 4);
+      if (count > 1 || !graph.nodes[0]?.file)
+        g.append(
+          svg("rect", { x: label.x - half, y: label.y - 10, width: half * 2, height: 20, rx: 7 }),
+          text,
+        );
+      layer.append(g);
+    }
+    for (const item of world.querySelectorAll<HTMLElement>("[data-id],[data-key]")) {
+      const id = item.dataset["id"] ?? item.dataset["key"] ?? "";
+      const participants = overlay?.participants ?? review?.participants;
+      item.classList.toggle("muted", !!participants && !participants.has(id));
+      item.classList.toggle("diagnosed", review?.participants.has(id) ?? false);
+      item.classList.toggle(
+        "traced",
+        !!selection &&
+          (id === overlay?.current ||
+            id === selection.active.symbol ||
+            id === moduleOf(selection.active.symbol)),
+      );
+    }
+    world.querySelector(".wires")?.remove();
+    world.prepend(layer);
+  }
+  function tile(node: Node, box: Box) {
+    const { group, file } = node;
+    const section = el("div", `node ${category(group.name)}`);
+    section.dataset["key"] = node.key;
+    position(section, box);
+    section.style.height = `${portrait.matches ? portraitWidth : box.height}px`;
+    section.style.width = `${portrait.matches ? box.height : width}px`;
+    const heading = button(
+      file ? basename(file.path) : group.name,
+      () => actions.open(node),
+      "heading",
+      file ? "code" : category(group.name),
+    );
+    heading.title = (file ? "Inspect " : "Explore ") + node.key;
+    if (file) heading.dataset["id"] = file.id;
+    const items = file ? file.symbols : group.files;
+    heading.append(
+      el("small", "", String(items.length)),
+      icon(pins.has(node.key) ? "pin" : "expand"),
+    );
+    section.append(heading);
+    const limit = items.length > maxRows ? maxRows - 1 : maxRows;
+    for (const item of items.slice(0, limit)) {
+      const row =
+        "path" in item
+          ? fileButton(basename(item.path), () => actions.inspect(item.id))
+          : button(item.name, () => actions.inspect(node.key, item.id), "symbol", "code");
+      row.dataset["id"] = item.id;
+      section.append(row);
+    }
+    if (items.length > limit)
+      section.append(button(`+ ${items.length - limit} more`, () => actions.open(node), "more"));
+    if (!items.length) section.append(el("span", "empty", "No indexed symbols"));
+    heading.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      drag = {
+        key: node.key,
+        origin: { x: e.clientX, y: e.clientY },
+        initial: { x: box.x, y: box.y },
+        moved: false,
+      };
+      heading.setPointerCapture(e.pointerId);
+    };
+    heading.onkeydown = (e) => {
+      if (!e.shiftKey || !e.key.startsWith("Arrow")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const delta = orient({
+        x: e.key === "ArrowLeft" ? -20 : e.key === "ArrowRight" ? 20 : 0,
+        y: e.key === "ArrowUp" ? -20 : e.key === "ArrowDown" ? 20 : 0,
+      });
+      box.x += delta.x;
+      box.y += delta.y;
+      move(section, node.key, box);
+    };
+    return section;
+  }
+  function position(section: HTMLElement, box: Box) {
+    const point = orient(box);
+    section.style.left = `${point.x}px`;
+    section.style.top = `${point.y}px`;
+  }
+  function move(section: HTMLElement, key: string, box: Box) {
+    if (!pins.has(key)) section.querySelector(".heading svg:last-child")?.replaceWith(icon("pin"));
+    pins.set(key, { x: box.x, y: box.y });
+    position(section, box);
+    get("reset").hidden = false;
+    drawEdges();
+    transform();
+  }
+  function show(next: Projection, refit: boolean) {
+    graph = next;
+    boxes = layout(graph, portrait.matches);
+    world.replaceChildren();
+    for (const node of graph.nodes) {
+      const box = boxes.get(node.key);
+      if (!box) continue;
+      Object.assign(box, pins.get(node.key));
+      world.append(tile(node, box));
+    }
+    drawEdges();
+    if (refit && boxes.size) fit();
+    else transform();
+  }
+  viewport.onwheel = (e) => {
+    e.preventDefault();
+    const r = viewport.getBoundingClientRect();
+    zoom(scale * Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+  };
+  viewport.onpointerdown = (e) => {
+    if (e.button !== 0 || e.target !== viewport) return;
+    viewport.setPointerCapture(e.pointerId);
+    drag = { origin: { x: e.clientX, y: e.clientY }, initial: offset, moved: false };
+  };
+  viewport.onpointermove = (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.origin.x,
+      dy = e.clientY - drag.origin.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag.moved = true;
+    if (drag.key) {
+      const box = boxes.get(drag.key);
+      const section = e.target instanceof Element ? e.target.closest(".node") : null;
+      if (!box || !(section instanceof HTMLElement)) return;
+      const delta = orient({ x: dx, y: dy });
+      box.x = drag.initial.x + delta.x / scale;
+      box.y = drag.initial.y + delta.y / scale;
+      move(section, drag.key, box);
+    } else {
+      offset = { x: drag.initial.x + dx, y: drag.initial.y + dy };
+      transform();
+    }
+  };
+  viewport.onpointerup = () => {
+    if (drag?.moved && drag.key)
+      viewport.addEventListener("click", (e) => e.stopPropagation(), { once: true, capture: true });
+    drag = undefined;
+  };
+  viewport.onpointercancel = () => {
+    drag = undefined;
+  };
+  viewport.onkeydown = (e) => {
+    if (!e.key.startsWith("Arrow")) return;
+    e.preventDefault();
+    offset.x += e.key === "ArrowLeft" ? 60 : e.key === "ArrowRight" ? -60 : 0;
+    offset.y += e.key === "ArrowUp" ? 60 : e.key === "ArrowDown" ? -60 : 0;
+    transform();
+  };
+  mini.onclick = (e) => {
+    if (!(mini instanceof SVGSVGElement)) return;
+    const matrix = mini.getScreenCTM();
+    if (!matrix) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+    offset = {
+      x: viewport.clientWidth / 2 - p.x * scale,
+      y: viewport.clientHeight / 2 - p.y * scale,
+    };
+    transform();
+  };
+  get("in").onclick = () => zoom(scale * 1.2);
+  get("out").onclick = () => zoom(scale / 1.2);
+  get("percent").onclick = () => zoom(1);
+  get("fit").onclick = fit;
+  get("reset").onclick = () => {
+    pins.clear();
+    get("reset").hidden = true;
+    show(graph, true);
+  };
+  portrait.onchange = () => {
+    pins.clear();
+    get("reset").hidden = true;
+    show(graph, true);
+  };
+  new ResizeObserver(fit).observe(viewport);
+  return {
+    show,
+    fit,
+    review(next: Review | undefined) {
+      review = next;
+      drawEdges();
+    },
+    highlight(next: TraceSelection | undefined) {
+      selection = next;
+      drawEdges();
+    },
+    filter(next: Lens) {
+      lens = next;
+      drawEdges();
+    },
+  };
+}

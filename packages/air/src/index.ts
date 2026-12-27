@@ -1,0 +1,150 @@
+import type { AnalysisContext, SourceRange } from "./project.js";
+
+export type { DiagnosticRule } from "./diagnostic-rules.js";
+export {
+  type DiagnosticEvidence,
+  type DiagnosticPolicy,
+  type Diagnostics,
+  diagnose,
+  type Finding,
+} from "./diagnostics.js";
+export {
+  coverageFor,
+  type Evaluation,
+  type EvaluationCase,
+  evaluationCaseLimit,
+  evaluationPlan,
+  evaluationPrompt,
+  readEvaluation,
+} from "./evaluation.js";
+export {
+  type Execution,
+  type ExecutionCase,
+  type ExecutionEvent,
+  executionLimit,
+  readExecution,
+} from "./execution.js";
+export {
+  type AnalysisContext,
+  type IndexedModule,
+  type IndexedSymbol,
+  type ModuleDependency,
+  moduleId,
+  type ProjectIndex,
+  type SourceRange,
+  type SymbolLink,
+  symbolId,
+} from "./project.js";
+export {
+  type Change,
+  type Connection,
+  type Design,
+  type Port,
+  Proposal,
+  type ProposalBase,
+  ProposalError,
+  proposalBase,
+  type Version,
+} from "./proposal.js";
+export { compareExecutions, cpuCostUsd, failureImpact, timeline } from "./timeline.js";
+export {
+  type Direction,
+  type FunctionTrace,
+  type Guard,
+  type Operation,
+  type Step,
+  type TraceQuery,
+  traceFunctions,
+  traceLimit,
+  UnknownOperationError,
+} from "./trace.js";
+export { type DeclarationChange, transactionChanges } from "./transaction.js";
+
+export type Resolution =
+  | { readonly status: "resolved"; readonly target: string }
+  | {
+      readonly status: "unresolved";
+      readonly reason: "not-in-selection" | "outside-root" | "unsupported-specifier";
+    };
+
+export interface DependencyDeclaration {
+  readonly kind: "import" | "re-export";
+  readonly typeOnly: boolean;
+  readonly specifier: string;
+  /** Half-open offsets in the original UTF-16 text, including any BOM. */
+  readonly range: SourceRange;
+  readonly resolution: Resolution;
+}
+
+interface Module {
+  readonly path: string;
+  readonly length: number;
+}
+
+interface AnalyzedModule extends Module {
+  readonly declarations: readonly DependencyDeclaration[];
+}
+
+interface Relationship extends DependencyDeclaration {
+  readonly id: string;
+  readonly source: string;
+}
+
+export interface ArchitectureSnapshot extends AnalysisContext {
+  readonly schemaVersion: 1;
+  readonly evidence: "static";
+  readonly scope: "selected-module-declarations";
+  readonly modules: readonly Module[];
+  readonly relationships: readonly Relationship[];
+}
+
+export function createSnapshot(
+  context: AnalysisContext,
+  sources: readonly AnalyzedModule[],
+): ArchitectureSnapshot {
+  const paths = new Set<string>();
+  const modules: Module[] = [];
+  for (const { path, length } of sources) {
+    if (paths.has(path)) throw new Error(`Duplicate module: ${path}`);
+    if (!path || !Number.isSafeInteger(length) || length < 0) {
+      throw new Error("Invalid source module");
+    }
+    paths.add(path);
+    modules.push({ path, length });
+  }
+
+  const relationships: Relationship[] = [];
+  for (const { path, length, declarations } of sources) {
+    const starts = new Set<number>();
+    for (const declaration of declarations) {
+      const {
+        range: { start, end },
+        resolution,
+      } = declaration;
+      if (
+        !Number.isSafeInteger(start) ||
+        !Number.isSafeInteger(end) ||
+        start < 0 ||
+        start >= end ||
+        end > length
+      ) {
+        throw new Error(`Invalid evidence range in ${path}`);
+      }
+      if (resolution.status === "resolved" && !paths.has(resolution.target)) {
+        throw new Error(`Unknown relationship target in ${path}`);
+      }
+      if (starts.has(start)) throw new Error(`Duplicate relationship at ${path}#${start}`);
+      starts.add(start);
+      relationships.push({ ...declaration, id: `${path}#${start}`, source: path });
+    }
+  }
+
+  return {
+    ...context,
+    schemaVersion: 1,
+    evidence: "static",
+    scope: "selected-module-declarations",
+    modules,
+    relationships,
+  };
+}
