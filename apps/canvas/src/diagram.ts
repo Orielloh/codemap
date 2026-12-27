@@ -64,6 +64,7 @@ export function diagram(actions: Actions) {
   let selection: TraceSelection | undefined;
   let review: Review | undefined;
   let diff: DiffOverlay | undefined;
+  let spotlightKeys: ReadonlySet<string> | undefined;
   let boxes = new Map<string, Box>();
   let folderFrames: FolderFrame[] = [];
   let customBounds: DeepBounds | undefined;
@@ -218,7 +219,7 @@ export function diagram(actions: Actions) {
   }
   let hovered: string | undefined;
   function updateHover(key?: string) {
-    if (selection || review || diff) key = undefined;
+    if (selection || review || diff || spotlightKeys) key = undefined;
     if (hovered === key) return;
     hovered = key;
     const neighbors = new Set<string>();
@@ -290,6 +291,12 @@ export function diagram(actions: Actions) {
       const diffAddedEdge = !calls && !!diff?.addedEdges.has(diffEdgeKey);
       const diffCrossEdge = !calls && !!diff?.crossFolderAddedEdges.has(diffEdgeKey);
       const diffDimEdge = !calls && !!diff && !diffAddedEdge;
+      const spotDimEdge =
+        !calls &&
+        !diff &&
+        !!spotlightKeys?.size &&
+        !spotlightKeys.has(bundle.from) &&
+        !spotlightKeys.has(bundle.to);
       const g = svg("g", {
         class: calls
           ? "wire call" +
@@ -304,9 +311,11 @@ export function diagram(actions: Actions) {
                 ? "wire diff-edge-added"
                 : diffDimEdge
                   ? "wire diff-edge-dim"
-                  : crossFolder
-                    ? "wire cross-folder"
-                    : "wire",
+                  : spotDimEdge
+                    ? "wire spotlight-dim"
+                    : crossFolder
+                      ? "wire cross-folder"
+                      : "wire",
         tabindex: 0,
         role: "button",
         "data-from": bundle.from,
@@ -375,9 +384,23 @@ export function diagram(actions: Actions) {
             id === moduleOf(selection.active.symbol)),
       );
     }
+    for (const nodeEl of world.querySelectorAll<HTMLElement>(".node")) {
+      const nodeKey = nodeEl.dataset["key"] ?? "";
+      let childMatch = false;
+      for (const row of nodeEl.querySelectorAll<HTMLElement>(".file[data-id]")) {
+        const rid = row.dataset["id"] ?? "";
+        const hit = !!spotlightKeys?.size && spotlightKeys.has(rid);
+        row.classList.toggle("spotlight-row", hit);
+        if (hit) childMatch = true;
+      }
+      const isSpot = !!spotlightKeys?.size && (spotlightKeys.has(nodeKey) || childMatch);
+      const isSpotDim = !!spotlightKeys?.size && !isSpot;
+      nodeEl.classList.toggle("spotlight", isSpot);
+      nodeEl.classList.toggle("spotlight-dim", isSpotDim);
+    }
     world.querySelector(".wires")?.remove();
     world.prepend(layer);
-    if (selection || review || diff) updateHover(undefined);
+    if (selection || review || diff || spotlightKeys) updateHover(undefined);
     else if (hovered) {
       const key = hovered;
       hovered = undefined;
@@ -765,6 +788,10 @@ export function diagram(actions: Actions) {
     },
     diffOverlay(next: DiffOverlay | undefined) {
       diff = next;
+      if (!customBounds) drawEdges();
+    },
+    spotlight(next: ReadonlySet<string> | undefined) {
+      spotlightKeys = next?.size ? next : undefined;
       if (!customBounds) drawEdges();
     },
     highlight(next: TraceSelection | undefined) {

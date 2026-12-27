@@ -22,6 +22,7 @@ import {
   pageSize,
   project,
 } from "./graph.js";
+import { guidePanel } from "./guide-view.js";
 import { healthPanel } from "./health.js";
 import { inspector } from "./inspector.js";
 import { sandbox } from "./sandbox.js";
@@ -46,6 +47,7 @@ let graph: Graph | undefined;
 let depth: Depth = { level: "world" };
 let worldExpanded = false;
 let showFolders = true;
+let plainEnglish = false;
 let flow: FlowDirection = "provides";
 let page = 0,
   list = false,
@@ -82,6 +84,7 @@ async function openFileDepth(fileId: string) {
   if (!graph) return;
   const owner = graph.owners.get(fileId);
   if (!owner) return;
+  guide.close();
   changes.close();
   features.close();
   health.close();
@@ -96,6 +99,7 @@ async function openFunctionDepth(fileId: string, symbolId: string) {
   if (!graph) return;
   const owner = graph.owners.get(fileId);
   if (!owner) return;
+  guide.close();
   changes.close();
   features.close();
   health.close();
@@ -221,12 +225,81 @@ const changes = diffPanel({
   },
   currentFlow: () => flow,
 });
+const guide = guidePanel({
+  onSpotlight(keys) {
+    canvas.spotlight(keys);
+  },
+  runAction(action) {
+    if (!graph) return;
+    if (action.kind === "overview") {
+      list = false;
+      worldExpanded = false;
+      depth = { level: "world" };
+      page = 0;
+      render(true);
+    } else if (action.kind === "group" && action.targetId && graph.groups.has(action.targetId)) {
+      list = false;
+      worldExpanded = false;
+      depth = { level: "group", groupKey: action.targetId };
+      page = 0;
+      render(true);
+    } else if (action.kind === "file" && action.targetId && graph.files.has(action.targetId)) {
+      plainEnglish = true;
+      void openFileDepth(action.targetId);
+    } else if (action.kind === "feature" && action.targetId) {
+      guide.close();
+      panel.close();
+      list = false;
+      worldExpanded = false;
+      depth = { level: "world" };
+      void features.open(graph, {
+        moduleId: action.targetId,
+        ...(action.title ? { title: action.title } : {}),
+      });
+    } else if (action.kind === "changes") {
+      guide.close();
+      panel.close();
+      list = false;
+      worldExpanded = false;
+      depth = { level: "world" };
+      page = 0;
+      render(true);
+      void changes.open(graph);
+    } else if (action.kind === "all-files") {
+      list = false;
+      depth = { level: "world" };
+      worldExpanded = true;
+      render(true);
+    }
+  },
+});
+get("guide").onclick = () => {
+  if (!graph) return;
+  if (guide.active()) {
+    guide.close();
+    return;
+  }
+  changes.close();
+  features.close();
+  health.close();
+  investigation.close();
+  panel.close();
+  if (list || depth.level === "file" || depth.level === "function" || worldExpanded) {
+    list = false;
+    worldExpanded = false;
+    depth = { level: "world" };
+    page = 0;
+    render(true);
+  }
+  guide.open(graph);
+};
 get("changes").onclick = () => {
   if (!graph) return;
   if (changes.active()) {
     changes.close();
     return;
   }
+  guide.close();
   features.close();
   health.close();
   investigation.close();
@@ -246,6 +319,7 @@ get("features").onclick = () => {
     features.close(true);
     return;
   }
+  guide.close();
   changes.close();
   health.close();
   investigation.close();
@@ -315,6 +389,7 @@ get("health").onclick = () => {
     health.close();
     return;
   }
+  guide.close();
   changes.close();
   features.close();
   investigation.close();
@@ -330,6 +405,7 @@ get("health").onclick = () => {
 };
 function beginTrace(entry: string) {
   if (!graph) return;
+  guide.close();
   changes.close();
   features.close();
   health.close();
@@ -461,7 +537,8 @@ function render(refit: boolean): void {
     rows = get("rows"),
     expandBtn = get("world-expand"),
     folderBtn = get("folder-toggle"),
-    flowBtn = get("flow-dir");
+    flowBtn = get("flow-dir"),
+    plainBtn = get("plain-english");
   back.hidden = true;
   expandBtn.hidden = list || depth.level !== "world";
   expandBtn.setAttribute("aria-pressed", String(worldExpanded));
@@ -469,6 +546,8 @@ function render(refit: boolean): void {
   folderBtn.setAttribute("aria-pressed", String(showFolders));
   flowBtn.hidden = depth.level === "file" || depth.level === "function";
   flowBtn.setAttribute("aria-pressed", String(flow === "depends"));
+  plainBtn.hidden = list || (depth.level !== "file" && depth.level !== "function");
+  plainBtn.setAttribute("aria-pressed", String(plainEnglish));
   get("flow-dir-label").textContent = flow === "provides" ? "Provides →" : "Depends →";
   flowBtn.title =
     flow === "provides"
@@ -557,17 +636,23 @@ function render(refit: boolean): void {
       if (targetDepth.level === "file") {
         canvas.showCustom(
           (worldEl) =>
-            renderFileInternals(worldEl, file, data, {
-              enterFunction(symbolId) {
-                void openFunctionDepth(file.id, symbolId);
+            renderFileInternals(
+              worldEl,
+              file,
+              data,
+              {
+                enterFunction(symbolId) {
+                  void openFunctionDepth(file.id, symbolId);
+                },
+                jumpToSymbol(modId, symbolId) {
+                  void openFunctionDepth(modId, symbolId);
+                },
+                viewCode(mod, range) {
+                  void panel.code(model, mod, range);
+                },
               },
-              jumpToSymbol(modId, symbolId) {
-                void openFunctionDepth(modId, symbolId);
-              },
-              viewCode(mod, range) {
-                void panel.code(model, mod, range);
-              },
-            }),
+              plainEnglish,
+            ),
           refit,
         );
       } else {
@@ -579,17 +664,22 @@ function render(refit: boolean): void {
         }
         canvas.showCustom(
           (worldEl) =>
-            renderFunctionLogic(worldEl, fn, {
-              selectNode(logicNode) {
-                void panel.code(model, file, logicNode.range);
+            renderFunctionLogic(
+              worldEl,
+              fn,
+              {
+                selectNode(logicNode) {
+                  void panel.code(model, file, logicNode.range);
+                },
+                diveCall(targetSymbolId) {
+                  const calleeFile = moduleOf(targetSymbolId);
+                  if (model.files.has(calleeFile)) {
+                    void openFunctionDepth(calleeFile, targetSymbolId);
+                  }
+                },
               },
-              diveCall(targetSymbolId) {
-                const calleeFile = moduleOf(targetSymbolId);
-                if (model.files.has(calleeFile)) {
-                  void openFunctionDepth(calleeFile, targetSymbolId);
-                }
-              },
-            }),
+              plainEnglish,
+            ),
           refit,
           true,
         );
@@ -668,6 +758,10 @@ get("flow-dir").onclick = () => {
   panel.close();
   render(true);
   if (changes.active()) changes.refreshOverlay();
+};
+get("plain-english").onclick = () => {
+  plainEnglish = !plainEnglish;
+  render(false);
 };
 get("map").onclick = () => {
   list = false;
@@ -942,8 +1036,13 @@ document.onkeydown = (e) => {
     return;
   }
   if (e.metaKey || e.ctrlKey || e.target instanceof HTMLSelectElement) return;
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+    if (e.key === "Escape") e.target.blur();
+    return;
+  }
   if (e.key === "Escape") {
     if (!get("inspector").hidden) panel.close();
+    else if (guide.active()) guide.close();
     else if (changes.active()) changes.close();
     else if (features.active()) features.close(true);
     else if (investigation.active()) investigation.close();
@@ -973,21 +1072,26 @@ async function update(force = false) {
     const index = await load(graph?.index.revision ?? "", force, request.signal);
     if (index) {
       const initial = !graph;
+      const wasGuide = guide.active();
       const wasChanges = changes.active();
       const wasFeatures = features.active();
       const wasHealth = health.active();
       const priorTrace = investigation.active() ? investigation.current() : undefined;
       const priorInspected =
-        !wasHealth && !priorTrace && !wasFeatures && !wasChanges ? panel.current() : undefined;
+        !wasHealth && !priorTrace && !wasFeatures && !wasChanges && !wasGuide
+          ? panel.current()
+          : undefined;
       lookup?.abort();
       logicRequest?.abort();
       logicCache.clear();
       features.clearCache();
       entries = undefined;
+      guide.close();
       changes.close();
       features.close();
       investigation.close();
       health.close();
+      get("guide").removeAttribute("disabled");
       get("changes").removeAttribute("disabled");
       get("features").removeAttribute("disabled");
       get("health").removeAttribute("disabled");
@@ -1020,7 +1124,9 @@ async function update(force = false) {
       tree(graph);
       if (palette instanceof HTMLDialogElement && palette.open) search();
       render(initial);
-      if (wasChanges) {
+      if (wasGuide) {
+        guide.open(graph);
+      } else if (wasChanges) {
         void changes.open(graph);
       } else if (wasFeatures) {
         void features.open(graph);

@@ -1,4 +1,9 @@
-import type { IndexedModule, LogicNode, SourceRange } from "@codemap/air";
+import {
+  explainLogicNode,
+  type IndexedModule,
+  type LogicNode,
+  type SourceRange,
+} from "@codemap/air";
 import type { FileFunctionSummary, FileLogicData } from "./data.js";
 import { button, category, el, fileExtBadge, icon, svg } from "./dom.js";
 import { basename, type FlowDirection, type Graph } from "./graph.js";
@@ -194,11 +199,36 @@ export interface FileInternalActions {
   viewCode: (file: IndexedModule, range?: SourceRange) => void;
 }
 
+function plainFunctionSummary(fn: FileFunctionSummary): string {
+  const parts: string[] = [];
+  if (fn.summary.branches) {
+    parts.push(
+      `checks ${fn.summary.branches} ${fn.summary.branches === 1 ? "decision" : "decisions"}`,
+    );
+  }
+  if (fn.summary.calls) {
+    parts.push(`runs ${fn.summary.calls} ${fn.summary.calls === 1 ? "helper" : "helpers"}`);
+  }
+  if (fn.summary.throws) {
+    parts.push("can stop with an error");
+  }
+  if (fn.summary.returns) {
+    parts.push("returns a result");
+  }
+  if (!parts.length) return "Runs straight through with no branching steps.";
+  const joined =
+    parts.length === 1
+      ? parts[0]
+      : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return `${(joined ?? "").charAt(0).toUpperCase()}${(joined ?? "").slice(1)}.`;
+}
+
 export function renderFileInternals(
   world: HTMLElement,
   file: IndexedModule,
   data: FileLogicData,
   actions: FileInternalActions,
+  plainEnglish = false,
 ): DeepBounds {
   const fns = data.functions;
   if (!fns.length) {
@@ -251,7 +281,9 @@ export function renderFileInternals(
     for (let start = 0; start < group.length; start += 4) {
       const slice = group.slice(start, start + 4);
       const heights = slice.map(
-        (fn) => 118 + Math.min(3, fn.calls.length + (fn.externalCalls.length ? 1 : 0)) * 28,
+        (fn) =>
+          (plainEnglish ? 152 : 118) +
+          Math.min(3, fn.calls.length + (fn.externalCalls.length ? 1 : 0)) * 28,
       );
       const totalH = heights.reduce((a, b) => a + b, 0) + rowGap * (slice.length - 1);
       let y = -totalH / 2;
@@ -311,7 +343,18 @@ export function renderFileInternals(
     head.append(el("span", "dive-hint", "Logic ↘"));
     head.title = `Zoom into ${fn.name}() logic diagram`;
 
-    const sig = el("div", "fn-sig", fn.params.length ? `(${fn.params.join(", ")})` : "()");
+    const sig = el(
+      "div",
+      "fn-sig",
+      plainEnglish
+        ? fn.params.length
+          ? `Inputs: ${fn.params.join(", ")}`
+          : "No inputs"
+        : fn.params.length
+          ? `(${fn.params.join(", ")})`
+          : "()",
+    );
+    const plainSummary = plainEnglish ? el("p", "fn-plain", plainFunctionSummary(fn)) : undefined;
     const metrics = el("div", "fn-metrics");
     const pills: string[] = [
       `${fn.summary.branches} ${fn.summary.branches === 1 ? "branch" : "branches"}`,
@@ -343,7 +386,7 @@ export function renderFileInternals(
       button("Code", () => actions.viewCode(file, fn.range), "fn-code", "code"),
     );
 
-    card.append(head, sig, metrics, body, footer);
+    card.append(head, sig, ...(plainSummary ? [plainSummary] : []), metrics, body, footer);
     card.ondblclick = (e) => {
       e.stopPropagation();
       actions.enterFunction(fn.id);
@@ -370,10 +413,30 @@ const logicKindBadge: Record<LogicNode["kind"], string> = {
   throw: "THROW",
 };
 
+const plainKindBadge: Record<LogicNode["kind"], string> = {
+  start: "START",
+  decision: "CHECK",
+  call: "RUN HELPER",
+  external: "EXTERNAL",
+  action: "STEP",
+  callback: "INLINE LOGIC",
+  return: "OUTPUT",
+  throw: "ERROR STOP",
+};
+
+const plainEdgeLabels: Record<string, string> = {
+  Yes: "If true",
+  No: "Otherwise",
+  Catch: "On error",
+  Loop: "Repeat",
+  Done: "Finished",
+};
+
 export function renderFunctionLogic(
   world: HTMLElement,
   fn: FileFunctionSummary,
   actions: LogicActions,
+  plainEnglish = false,
 ): DeepBounds {
   const laid = layoutLogicDiagram(fn.diagram);
   const layer = svg("svg", { class: "wires logic-wires", width: 1, height: 1 });
@@ -394,7 +457,10 @@ export function renderFunctionLogic(
           : `M${ax} ${ay} l9 -5 v10Z`;
     g.append(svg("path", { d: tip, class: "arrow" }));
     if (item.edge.label) {
-      const pillW = Math.max(36, item.edge.label.length * 7 + 14);
+      const displayLabel = plainEnglish
+        ? (plainEdgeLabels[item.edge.label] ?? item.edge.label)
+        : item.edge.label;
+      const pillW = Math.max(36, displayLabel.length * 7 + 14);
       const tone =
         item.edge.label === "Yes"
           ? "yes"
@@ -419,7 +485,7 @@ export function renderFunctionLogic(
         "text-anchor": "middle",
         class: `edge-label ${tone}`,
       });
-      text.textContent = item.edge.label;
+      text.textContent = displayLabel;
       g.append(text);
     }
     layer.append(g);
@@ -438,7 +504,9 @@ export function renderFunctionLogic(
 
   for (const placed of laid.nodes) {
     const { node } = placed;
-    const card = el("div", `logic-node kind-${node.kind}`);
+    const explanation = plainEnglish ? explainLogicNode(node, fn.params) : undefined;
+    const badgeText = plainEnglish ? plainKindBadge[node.kind] : logicKindBadge[node.kind];
+    const card = el("div", `logic-node kind-${node.kind}${plainEnglish ? " plain-mode" : ""}`);
     card.style.left = `${placed.x}px`;
     card.style.top = `${placed.y}px`;
     card.style.width = `${placed.width}px`;
@@ -446,7 +514,7 @@ export function renderFunctionLogic(
     card.dataset["logicId"] = node.id;
     card.tabIndex = 0;
     card.setAttribute("role", "button");
-    card.setAttribute("aria-label", `${logicKindBadge[node.kind]}: ${node.label}`);
+    card.setAttribute("aria-label", `${badgeText}: ${explanation?.headline ?? node.label}`);
 
     if (node.target) {
       card.dataset["enterKind"] = "call";
@@ -455,7 +523,7 @@ export function renderFunctionLogic(
     }
 
     const top = el("div", "logic-node-top");
-    top.append(el("span", "logic-badge", logicKindBadge[node.kind]));
+    top.append(el("span", "logic-badge", badgeText));
     if (node.target) {
       const dive = button("Dive in ↘", () => actions.diveCall(node.target ?? ""), "logic-dive");
       dive.onclick = (e) => {
@@ -465,10 +533,17 @@ export function renderFunctionLogic(
       top.append(dive);
     }
 
-    const expr = el("div", "logic-expr", node.label);
-    expr.title = node.label;
+    const expr = el("div", "logic-expr", explanation?.headline ?? node.label);
+    expr.title = explanation ? `${explanation.headline}\nCode: ${node.label}` : node.label;
     card.append(top, expr);
-    if (node.detail) card.append(el("div", "logic-detail", node.detail));
+    if (plainEnglish && explanation) {
+      const subText = node.kind === "start" ? explanation.detail : (node.detail ?? node.label);
+      const sub = el("div", `logic-detail${node.kind === "start" ? "" : " code-sub"}`, subText);
+      sub.title = node.label;
+      card.append(sub);
+    } else if (node.detail) {
+      card.append(el("div", "logic-detail", node.detail));
+    }
 
     const select = () => {
       for (const elNode of world.querySelectorAll<HTMLElement>(".logic-node.selected")) {

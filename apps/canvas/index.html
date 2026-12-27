@@ -19,6 +19,7 @@
   <button type="button" id="search" aria-label="Search files, functions, or types"><i data-icon="search"></i><span>Search files, functions, or types</span><kbd>Ctrl K</kbd></button>
   <span id="status" role="status">Indexing</span>
   <nav class="header-modes" aria-label="Workspace modes">
+    <button type="button" id="guide" title="Interactive tour and plain-English guide" aria-pressed="false" disabled><i data-icon="guide"></i><span>Guide</span></button>
     <button type="button" id="features" title="Map an end-to-end feature across the architecture" aria-pressed="false" disabled><i data-icon="compass"></i><span>Features</span></button>
     <button type="button" id="changes" title="Compare architectural changes against git history" aria-pressed="false" disabled><i data-icon="diff"></i><span>Changes</span></button>
     <button type="button" id="trace" title="Trace how a function runs" aria-pressed="false" disabled><i data-icon="trace"></i><span>Trace</span></button>
@@ -69,6 +70,19 @@
     <div id="diff-summary" role="status"></div>
     <div id="diff-body"></div>
   </aside>
+  <aside id="guide-panel" aria-label="Codebase guide" hidden>
+    <div class="bar"><i data-icon="guide"></i><strong>Guide</strong><button type="button" id="exit-guide" title="Close guide" aria-label="Close guide" data-icon="x"></button></div>
+    <div id="guide-body">
+      <div class="guide-section-head">Ask the Map</div>
+      <div class="guide-ask-row">
+        <input id="guide-query" type="search" placeholder="Ask how this codebase works…" aria-label="Ask a plain-English question about this codebase">
+        <button type="button" id="guide-ask">Ask</button>
+      </div>
+      <div id="guide-chips" class="guide-chips"></div>
+      <div id="guide-answer" hidden></div>
+      <div id="guide-tour"></div>
+    </div>
+  </aside>
   <aside id="feature-panel" aria-label="Feature maps" hidden>
     <div class="bar"><i data-icon="compass"></i><strong>Feature Map</strong><button type="button" id="exit-features" title="Close feature map" aria-label="Close feature map" data-icon="x"></button></div>
     <div class="feature-search">
@@ -97,6 +111,7 @@
       <button type="button" id="world-expand" class="surface" aria-pressed="false" title="Show every file across the whole codebase on one map"><i data-icon="layers"></i><span>All files</span></button>
       <button type="button" id="folder-toggle" class="surface" aria-pressed="true" title="Show physical folder boundaries and cohesion markers"><i data-icon="folder"></i><span>Folders</span></button>
       <button type="button" id="flow-dir" class="surface" aria-pressed="false" title="Arrows show what supplies code into what (Provider → Importer). Click to flip."><i data-icon="swap"></i><span id="flow-dir-label">Provides →</span></button>
+      <button type="button" id="plain-english" class="surface" aria-pressed="false" hidden title="Translate code logic into plain English"><i data-icon="plain"></i><span>Plain English</span></button>
       <label class="surface filter"><i data-icon="filter"></i>
         <select id="lens" aria-label="Filter links">
           <option value="all">All links</option><option value="imports">Imports</option>

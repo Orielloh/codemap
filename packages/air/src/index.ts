@@ -63,6 +63,16 @@ export {
   type FrameworkModuleHint,
 } from "./frameworks.js";
 export {
+  answerMapQuestion,
+  buildRepoTour,
+  explainLogicNode,
+  type GuideAction,
+  type GuideAnswer,
+  type PlainExplanation,
+  type RepoTour,
+  type RepoTourStep,
+} from "./guide.js";
+export {
   type ArchitectureIntent,
   analyzeArchitectureIntent,
   type GroupIntent,

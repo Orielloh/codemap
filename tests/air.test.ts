@@ -4,16 +4,20 @@ import {
   analyzeArchitectureIntent,
   analyzeFolderBoundaries,
   analyzePythonProject,
+  answerMapQuestion,
   buildFeatureEvolution,
   buildFeatureMap,
   buildLogicDiagram,
   buildPythonFileLogic,
+  buildRepoTour,
   createSnapshot,
   type DependencyDeclaration,
   detectFrameworks,
   diffArchitectures,
   discoverPlatformFeatures,
+  explainLogicNode,
   extractPythonManifestDeps,
+  type LogicNode,
   type ProjectIndex,
   type Step,
 } from "@codemap/air";
@@ -811,4 +815,108 @@ test("analyzePythonProject and buildPythonFileLogic resolve Python imports, fram
   assert.ok(chargeFn.diagram.nodes.some((n) => n.kind === "decision"));
   assert.ok(chargeFn.diagram.nodes.some((n) => n.kind === "throw"));
   assert.ok(chargeFn.diagram.nodes.some((n) => n.kind === "return"));
+});
+
+test("explainLogicNode translates flowchart nodes into deterministic plain English", () => {
+  const mk = (kind: LogicNode["kind"], label: string): LogicNode => ({
+    id: `n-${kind}`,
+    kind,
+    label,
+    stepId: "s1",
+    symbol: "m#fn",
+    inputs: [],
+    guards: [],
+    range: { start: 0, end: 1 },
+    lane: 0,
+  });
+
+  const start = explainLogicNode(mk("start", "charge_order()"), ["amount", "tax"]);
+  assert.equal(start.provenance, "deterministic");
+  assert.equal(start.headline, "Start charge_order()");
+  assert.match(start.detail, /amount, tax/);
+
+  assert.equal(
+    explainLogicNode(mk("decision", "amount <= 0")).headline,
+    "Check if amount is zero or negative",
+  );
+  assert.equal(
+    explainLogicNode(mk("decision", "!files.has(id)")).headline,
+    "Check if id is not in files",
+  );
+  assert.equal(
+    explainLogicNode(mk("decision", "for (const item of items)")).headline,
+    "Repeat for each item in items",
+  );
+  assert.equal(
+    explainLogicNode(mk("decision", "try block")).headline,
+    "Attempt this block safely and catch errors",
+  );
+  assert.equal(
+    explainLogicNode(mk("call", "make_invoice()")).headline,
+    "Run internal helper make_invoice()",
+  );
+  assert.equal(
+    explainLogicNode(mk("call", "expr = cleanExpr(raw)")).headline,
+    "Compute expr using cleanExpr()",
+  );
+  assert.equal(
+    explainLogicNode(mk("return", "return make_invoice(amount)")).headline,
+    "Finish and return make_invoice(amount)",
+  );
+  assert.equal(
+    explainLogicNode(mk("throw", "raise ValueError('bad amount')")).headline,
+    "Stop with error: 'bad amount'",
+  );
+  assert.equal(
+    explainLogicNode(mk("action", "results.push(entry)")).headline,
+    "Add entry to results",
+  );
+});
+
+test("buildRepoTour and answerMapQuestion deliver grounded onboarding and deterministic Q&A", () => {
+  const pyFiles = new Map([
+    ["requirements.txt", "fastapi==0.115.0\n"],
+    ["backend/models/invoice.py", "def make_invoice(total):\n    return {'total': total}\n"],
+    [
+      "backend/services/billing_service.py",
+      "from ..models.invoice import make_invoice\n\ndef charge_order(amount):\n    return make_invoice(amount)\n",
+    ],
+    [
+      "backend/routers/billing.py",
+      "from fastapi import APIRouter\nfrom backend.services.billing_service import charge_order\n\ndef post_checkout(amount):\n    return charge_order(amount)\n",
+    ],
+  ]);
+
+  const index = analyzePythonProject("pyshop", pyFiles, "requirements.txt");
+  const fw = detectFrameworks(index, extractPythonManifestDeps(pyFiles));
+  const intent = analyzeArchitectureIntent(index, undefined, fw);
+  const folders = analyzeFolderBoundaries(index, intent);
+  const features = discoverPlatformFeatures(index, intent, undefined, fw);
+
+  const tour = buildRepoTour(index, intent, folders, features);
+  assert.equal(tour.provenance, "deterministic");
+  assert.ok(tour.steps.length >= 4);
+  assert.equal(tour.steps[0]?.chapter, "Big Picture");
+  assert.ok(tour.steps.some((s) => s.chapter === "Features" && s.action?.kind === "feature"));
+
+  const startAns = answerMapQuestion("Where does it start?", index, intent, folders, features);
+  assert.equal(startAns.provenance, "deterministic");
+  assert.ok(startAns.highlights.length > 0);
+  assert.ok(startAns.actions.some((a) => a.kind === "file"));
+
+  const hubAns = answerMapQuestion("Most important files?", index, intent, folders, features);
+  assert.ok(hubAns.bullets.length >= 1);
+
+  const folderAns = answerMapQuestion("Any misplaced files?", index, intent, folders, features);
+  assert.match(folderAns.title, /Folder boundaries|flagged/);
+
+  const featAns = answerMapQuestion("How does Billing API work?", index, intent, folders, features);
+  assert.match(featAns.title, /Billing API/);
+  assert.ok(featAns.actions.some((a) => a.kind === "feature"));
+
+  const diffAns = answerMapQuestion("What just changed?", index, intent, folders, features);
+  assert.ok(diffAns.actions.some((a) => a.kind === "changes"));
+
+  const unknownAns = answerMapQuestion("quantum flux capacitor", index, intent, folders, features);
+  assert.match(unknownAns.title, /No direct match/);
 });
