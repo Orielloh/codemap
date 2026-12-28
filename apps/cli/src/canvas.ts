@@ -22,7 +22,6 @@ import {
 } from "./blueprint-io.js";
 import {
   type CanvasDirective,
-  readLatestCanvasDirective,
   registerCanvasSession,
   unregisterCanvasSession,
 } from "./director-bridge.js";
@@ -302,9 +301,12 @@ export function startCanvas(options: CanvasStartOptions = {}) {
           "X-Content-Type-Options": "nosniff",
         });
         res.write("event: ready\ndata: {}\n\n");
-        const initial = latestDirective ?? readLatestCanvasDirective(activeWorkspace.rootDir);
-        if (initial) {
-          res.write(`event: directive\ndata: ${JSON.stringify(initial)}\n\n`);
+        // Only replay an in-memory directive pushed in the last 15s (never hijack reloads with stale disk directives).
+        if (latestDirective) {
+          const ageMs = Date.now() - Date.parse(latestDirective.issuedAt);
+          if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 15_000) {
+            res.write(`event: directive\ndata: ${JSON.stringify(latestDirective)}\n\n`);
+          }
         }
         sseClients.add(res);
         req.on("close", () => {

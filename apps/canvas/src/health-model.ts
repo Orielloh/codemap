@@ -130,9 +130,63 @@ export function validReport(value: unknown, model: Graph): value is Diagnostics 
   );
 }
 
+function scopeReportToModel(raw: unknown, model: Graph): unknown {
+  if (!record(raw)) return raw;
+  const { files, symbols, declarations } = model;
+  const rawWorkflows = Array.isArray(raw["workflows"]) ? raw["workflows"] : null;
+  const rawProfiles = Array.isArray(raw["profiles"]) ? raw["profiles"] : null;
+  const rawRegions = Array.isArray(raw["regions"]) ? raw["regions"] : null;
+  const rawFindings = Array.isArray(raw["findings"]) ? raw["findings"] : null;
+  if (!rawWorkflows || !rawProfiles || !rawRegions || !rawFindings) return raw;
+
+  const workflows = rawWorkflows
+    .filter((w) => record(w))
+    .map((w) => ({
+      ...w,
+      entry: typeof w["entry"] === "string" && symbols.has(w["entry"]) ? w["entry"] : null,
+      symbols: Array.isArray(w["symbols"])
+        ? w["symbols"].filter((s) => typeof s === "string" && symbols.has(s))
+        : [],
+    }));
+  const profiles = rawProfiles.filter(
+    (p) => record(p) && typeof p["module"] === "string" && files.has(p["module"]),
+  );
+  const regions = rawRegions
+    .filter((r) => record(r))
+    .map((r) => ({
+      ...r,
+      components: Array.isArray(r["components"])
+        ? r["components"]
+            .map((grp) =>
+              Array.isArray(grp) ? grp.filter((id) => typeof id === "string" && files.has(id)) : [],
+            )
+            .filter((grp) => grp.length > 0)
+        : [],
+    }))
+    .filter((r) => r.components.length > 0);
+  const findings = rawFindings
+    .filter((f) => record(f))
+    .map((f) => {
+      const origMods = Array.isArray(f["modules"]) ? f["modules"] : [];
+      const mods = origMods.filter((id) => typeof id === "string" && files.has(id));
+      const links = Array.isArray(f["links"])
+        ? f["links"].filter((id) => typeof id === "string" && declarations.has(id))
+        : [];
+      const syms = Array.isArray(f["symbols"])
+        ? f["symbols"].filter((id) => typeof id === "string" && symbols.has(id))
+        : [];
+      return { origLen: origMods.length, item: { ...f, modules: mods, links, symbols: syms } };
+    })
+    .filter((entry) => entry.origLen === 0 || entry.item.modules.length > 0)
+    .map((entry) => entry.item);
+
+  return { ...raw, workflows, profiles, regions, findings };
+}
+
 export async function loadDiagnostics(model: Graph, signal: AbortSignal) {
   const response = await request("diagnostics", { revision: model.index.revision }, signal);
-  const report: unknown = await response.json();
+  const raw: unknown = await response.json();
+  const report = scopeReportToModel(raw, model);
   if (!validReport(report, model)) throw new Error("Diagnostics do not match the current index.");
   return report;
 }

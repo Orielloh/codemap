@@ -193,9 +193,8 @@ export async function source(id: string, revision: string, signal: AbortSignal) 
 export async function functions(model: Graph, signal: AbortSignal): Promise<Set<string>> {
   const { revision } = model.index;
   const value: unknown = await (await request("functions", { revision }, signal)).json();
-  if (!strings(value) || !value.every((id) => model.symbols.has(id)))
-    throw new Error("Invalid trace entries.");
-  return new Set(value);
+  if (!strings(value)) throw new Error("Invalid trace entries.");
+  return new Set(value.filter((id) => model.symbols.has(id)));
 }
 
 const kinds: ReadonlySet<string> = new Set([

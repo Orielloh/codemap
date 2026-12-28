@@ -122,7 +122,7 @@ function handleToolPayload(raw: unknown) {
       kind: "feature-story",
       story: rec["story"],
       seq: directiveSeq++,
-      at: new Date().toISOString(),
+      issuedAt: new Date().toISOString(),
     });
     return;
   }
@@ -133,7 +133,7 @@ function handleToolPayload(raw: unknown) {
       ...(typeof rec["summary"] === "string" ? { summary: rec["summary"] } : {}),
       steps: rec["steps"],
       seq: directiveSeq++,
-      at: new Date().toISOString(),
+      issuedAt: new Date().toISOString(),
     });
     return;
   }
@@ -142,7 +142,7 @@ function handleToolPayload(raw: unknown) {
       kind: "focus",
       stop: rec["stop"],
       seq: directiveSeq++,
-      at: new Date().toISOString(),
+      issuedAt: new Date().toISOString(),
     });
   }
 }

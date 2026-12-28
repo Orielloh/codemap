@@ -292,7 +292,8 @@ export function diffPanel(actions: DiffPanelActions) {
         for (const item of refs.refs) {
           const opt = document.createElement("option");
           opt.value = item.ref;
-          opt.textContent = item.label;
+          opt.title = item.label;
+          opt.textContent = item.label.length > 44 ? `${item.label.slice(0, 43)}…` : item.label;
           baseSelect.append(opt);
         }
         baseSelect.disabled = !refs.available;

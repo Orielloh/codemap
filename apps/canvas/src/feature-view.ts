@@ -785,7 +785,8 @@ export function featurePanel(actions: FeaturePanelActions) {
     req?.abort();
     const controller = new AbortController();
     req = controller;
-    statusEl.textContent = "Mapping cross-service product feature…";
+    statusEl.textContent = "Mapping product feature…";
+    get("world").classList.add("loading-dim");
     try {
       const story = await capabilityMapQuery(currentModel, params, controller.signal);
       if (controller.signal.aborted || !openState) return;
@@ -796,6 +797,8 @@ export function featurePanel(actions: FeaturePanelActions) {
     } catch (error) {
       if (controller.signal.aborted) return;
       statusEl.textContent = error instanceof Error ? error.message : "Could not map that feature.";
+    } finally {
+      get("world").classList.remove("loading-dim");
     }
   }
 
@@ -1004,6 +1007,19 @@ export function featurePanel(actions: FeaturePanelActions) {
     sidebarTab = "capabilities";
     renderSidebar();
     renderCapabilityStory(story);
+    // Hydrate sidebar feature catalog in background so the list never stays empty on live stories.
+    if (capabilities.length === 0 || catalog?.revision !== model.index.revision) {
+      const bg = new AbortController();
+      void Promise.all([
+        featuresCatalog(model, bg.signal).catch(() => undefined),
+        capabilitiesCatalog(model, bg.signal).catch(() => undefined),
+      ]).then(([data, caps]) => {
+        if (!openState || currentModel !== model) return;
+        if (data) catalog = data;
+        if (caps?.length) capabilities = caps;
+        renderSidebar();
+      });
+    }
   }
 
   function close(notify = false) {

@@ -314,6 +314,7 @@ const features = featurePanel({
     canvas.fit();
   },
   openFileLogic(fileId) {
+    features.close();
     void openFileDepth(fileId);
   },
   inspectCode(fileId) {
@@ -341,7 +342,15 @@ const changes = diffPanel({
       render(true);
     }
     const file = graph.files.get(moduleId);
-    if (file) panel.inspect(graph, file);
+    if (file) {
+      panel.inspect(graph, file);
+      const card = document.querySelector<HTMLElement>(`.node[data-id="${CSS.escape(moduleId)}"]`);
+      if (card) {
+        const x = Number.parseFloat(card.style.left) || 0;
+        const y = Number.parseFloat(card.style.top) || 0;
+        canvas.panToBox(x, y, card.offsetWidth || 240, card.offsetHeight || 110, 0.92);
+      }
+    }
   },
   openFeature(moduleId, title) {
     if (!graph) return;
@@ -408,6 +417,7 @@ get("guide").onclick = () => {
     guide.close();
     return;
   }
+  const restoreWorld = features.active() || build.active();
   build.close();
   refactor.close();
   changes.close();
@@ -415,7 +425,13 @@ get("guide").onclick = () => {
   health.close();
   investigation.close();
   panel.close();
-  if (list || depth.level === "file" || depth.level === "function" || worldExpanded) {
+  if (
+    restoreWorld ||
+    list ||
+    depth.level === "file" ||
+    depth.level === "function" ||
+    worldExpanded
+  ) {
     list = false;
     worldExpanded = false;
     depth = { level: "world" };
@@ -430,6 +446,7 @@ get("changes").onclick = () => {
     changes.close();
     return;
   }
+  const restoreWorld = features.active() || build.active();
   build.close();
   refactor.close();
   guide.close();
@@ -437,7 +454,13 @@ get("changes").onclick = () => {
   health.close();
   investigation.close();
   panel.close();
-  if (list || depth.level === "file" || depth.level === "function" || worldExpanded) {
+  if (
+    restoreWorld ||
+    list ||
+    depth.level === "file" ||
+    depth.level === "function" ||
+    worldExpanded
+  ) {
     list = false;
     worldExpanded = false;
     depth = { level: "world" };
@@ -532,6 +555,7 @@ get("health").onclick = () => {
     health.close();
     return;
   }
+  const restoreWorld = features.active() || build.active();
   build.close();
   refactor.close();
   guide.close();
@@ -539,7 +563,13 @@ get("health").onclick = () => {
   features.close();
   investigation.close();
   panel.close();
-  if (list || depth.level === "file" || depth.level === "function" || worldExpanded) {
+  if (
+    restoreWorld ||
+    list ||
+    depth.level === "file" ||
+    depth.level === "function" ||
+    worldExpanded
+  ) {
     list = false;
     worldExpanded = false;
     depth = { level: "world" };
@@ -550,6 +580,7 @@ get("health").onclick = () => {
 };
 function beginTrace(entry: string) {
   if (!graph) return;
+  const restoreWorld = features.active() || build.active();
   build.close();
   refactor.close();
   guide.close();
@@ -557,7 +588,13 @@ function beginTrace(entry: string) {
   features.close();
   health.close();
   panel.close();
-  if (list || depth.level === "file" || depth.level === "function" || worldExpanded) {
+  if (
+    restoreWorld ||
+    list ||
+    depth.level === "file" ||
+    depth.level === "function" ||
+    worldExpanded
+  ) {
     list = false;
     worldExpanded = false;
     depth = { level: "world" };
@@ -636,8 +673,22 @@ function renderDepthBar(model: Graph) {
   bar.hidden = !showBar || list;
   if (bar.hidden) return;
   const items: HTMLElement[] = [];
+  const stepUp = () => {
+    if (depth.level === "function") {
+      void openFileDepth(depth.fileId);
+    } else if (depth.level === "file") {
+      const key = depth.groupKey;
+      panel.close();
+      depth = { level: "group", groupKey: key };
+      page = 0;
+      render(true);
+    } else {
+      overview();
+    }
+  };
+  items.push(button("← Back", stepUp, "crumb-back"));
   const addCrumb = (label: string, onClick: () => void, current: boolean) => {
-    if (items.length) items.push(el("span", "crumb-sep", "›"));
+    if (items.length > 1) items.push(el("span", "crumb-sep", "›"));
     const b = button(label, onClick, current ? "crumb current" : "crumb");
     if (current) b.setAttribute("aria-current", "page");
     items.push(b);
