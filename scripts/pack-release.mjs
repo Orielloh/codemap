@@ -124,6 +124,13 @@ const pkg = {
   description:
     "Google Maps for code — local-first, deterministic architecture maps, plain-English logic flowcharts, interactive reconstruction, greenfield blueprints, and MCP server for AI coding agents.",
   homepage: "https://codemap.codemap-f74.workers.dev/",
+  repository: {
+    type: "git",
+    url: "git+https://github.com/Orielloh/codemap.git",
+  },
+  bugs: {
+    url: "https://github.com/Orielloh/codemap/issues",
+  },
   license: "MIT",
   type: "module",
   engines: {

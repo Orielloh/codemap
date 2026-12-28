@@ -4,6 +4,8 @@
 
 - Live Interactive Demo: https://codemap.codemap-f74.workers.dev/app/
 - Documentation: https://codemap.codemap-f74.workers.dev/docs/
+- GitHub Repository: https://github.com/Orielloh/codemap
+- npm Package: https://www.npmjs.com/package/codemap-dev
 - Ready-to-use AGENTS.md snippet: https://codemap.codemap-f74.workers.dev/agent-instructions.md
 
 ## Install & Run Locally (Node.js 20.11+)
