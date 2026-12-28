@@ -1,5 +1,14 @@
 import { isUtf8 } from "node:buffer";
-import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   AnalysisInputError,
@@ -71,6 +80,8 @@ const excluded = new Set([
   "build",
   "coverage",
   "out",
+  "output",
+  "release",
   "storybook-static",
   "__pycache__",
   "venv",
@@ -80,8 +91,89 @@ const excluded = new Set([
   "vendor",
 ]);
 
+interface GitignoreRule {
+  readonly negated: boolean;
+  readonly dirOnly: boolean;
+  readonly regex: RegExp;
+}
+
+function escapeRegexChar(ch: string): string {
+  return /[\\^$.*+?()[\]{}|]/.test(ch) ? `\\${ch}` : ch;
+}
+
+function globToRegex(pattern: string): RegExp {
+  const anchored = pattern.startsWith("/");
+  const clean = anchored ? pattern.slice(1) : pattern;
+  const hasSlash = clean.includes("/");
+  let src = "";
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i] ?? "";
+    if (ch === "*" && clean[i + 1] === "*") {
+      if (clean[i + 2] === "/") {
+        src += "(?:.*/)?";
+        i += 2;
+      } else {
+        src += ".*";
+        i += 1;
+      }
+    } else if (ch === "*") {
+      src += "[^/]*";
+    } else if (ch === "?") {
+      src += "[^/]";
+    } else {
+      src += escapeRegexChar(ch);
+    }
+  }
+  const prefix = anchored || hasSlash ? "^" : "(?:^|/)";
+  return new RegExp(`${prefix}${src}(?:/.*)?$`);
+}
+
+function loadGitignoreRules(root: string): readonly GitignoreRule[] {
+  const ignorePath = join(root, ".gitignore");
+  if (!existsSync(ignorePath)) return [];
+  try {
+    const stat = lstatSync(ignorePath);
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 64 * 1024) return [];
+    const lines = readFileSync(ignorePath, "utf8").split(/\r?\n/);
+    const rules: GitignoreRule[] = [];
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const negated = trimmed.startsWith("!");
+      let body = negated ? trimmed.slice(1).trim() : trimmed;
+      if (!body) continue;
+      const dirOnly = body.endsWith("/");
+      if (dirOnly) body = body.slice(0, -1);
+      if (!body) continue;
+      rules.push({ negated, dirOnly, regex: globToRegex(body) });
+    }
+    return rules;
+  } catch {
+    return [];
+  }
+}
+
+function isGitignored(
+  rules: readonly GitignoreRule[],
+  relPath: string,
+  isDirectory: boolean,
+): boolean {
+  let ignored = false;
+  for (const rule of rules) {
+    if (rule.dirOnly && !isDirectory) {
+      // Directory rules also ignore descendants via (?:/.*)?$, only skip exact file match
+      if (!relPath.includes("/") && rule.regex.test(relPath)) continue;
+    }
+    if (rule.regex.test(relPath)) {
+      ignored = !rule.negated;
+    }
+  }
+  return ignored;
+}
+
 export function projectPaths(root = ".", includeJs = false, includePolyglot = false): string[] {
   const paths: string[] = [];
+  const gitignoreRules = loadGitignoreRules(root);
   let entries = 0;
   function walk(directory: string, depth: number) {
     if (depth > 64) throw new AnalysisInputError("Project directory nesting exceeds 64 levels.");
@@ -89,6 +181,9 @@ export function projectPaths(root = ".", includeJs = false, includePolyglot = fa
       if (++entries > 100_000) throw new AnalysisInputError("Project traversal limit exceeded.");
       if (item.name.startsWith(".") || excluded.has(item.name)) continue;
       const path = directory ? `${directory}/${item.name}` : item.name;
+      if (gitignoreRules.length > 0 && isGitignored(gitignoreRules, path, item.isDirectory())) {
+        continue;
+      }
       if (item.isSymbolicLink())
         throw new AnalysisInputError(
           "Project contains a symbolic link outside ignored directories.",

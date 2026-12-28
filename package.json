@@ -22,6 +22,8 @@
     "transaction": "node apps/cli/dist/transaction.js",
     "evaluate": "node apps/cli/dist/evaluate.js",
     "mcp": "node apps/cli/dist/mcp.js",
+    "release:build": "pnpm build && node scripts/pack-release.mjs",
+    "release:pack": "pnpm build && node scripts/pack-release.mjs --pack",
     "benchmark": "pnpm build && node benchmarks/analysis.ts && node benchmarks/project.ts"
   },
   "devDependencies": {

@@ -1,67 +1,129 @@
 # CodeMap
 
-CodeMap maps the static architecture of a local TypeScript project. Follow a dependency from a project group to the import, binding or definition that supports it. The [living canvas](docs/canvas.md) and the JSON CLI share a single project index. The index and browser keep the checkout read-only. Approved dependency edits run in a separate local copy.
+**Google Maps for code.** A local-first, deterministic spatial architecture environment for engineers and AI coding agents.
 
-## Run it
+CodeMap turns any **TypeScript, JavaScript, Python, Go, or Rust** repository into an interactive, multi-level visual map — from a 10,000-foot system overview all the way down to computer logic flowcharts translated into plain English. Zero telemetry, zero cloud uploads, zero AI hallucinations.
 
-Use Node.js 24.15 or later in the 24.x line and pnpm 10.33.2. The reference versions are in [.node-version](.node-version) and [package.json](package.json). From the repository root run the following commands.
+---
+
+## Quick Start
+
+Requires **Node.js 20.11+** (works on Node 20 LTS, 22 LTS, and 24 LTS).
+
+```sh
+# Map the current directory in your browser
+npx codemap
+
+# Map any local folder or public GitHub repository
+npx codemap ./path/to/repo
+npx codemap https://github.com/owner/repo
+
+# Start a brand-new greenfield architecture from an empty folder
+npx codemap --blueprint ./my-new-app
+```
+
+CodeMap starts a local loopback server on `http://127.0.0.1:4173/` (automatically picking the next free port if busy) and opens your browser. Your source files never leave your machine.
+
+---
+
+## What You Can Do
+
+### 1. Four-Level Continuous Architecture Zoom
+
+- **Level 1 — System World Map:** High-level packages/areas, intent summaries, and directional supply arrows (`Provides →` from provider to importer).
+- **Level 2 — Folder Boundaries & Cohesion:** Physical folder markers, cohesion grades, and misplaced-file detection.
+- **Level 3 — File Internals:** Every symbol, export, and internal call relationship inside a file.
+- **Level 4 — Computer Logic Flowcharts + Plain English:** True control-flow diagrams (branches, loops, guards, throws, returns, calls) with a **Plain English** toggle for rapid onboarding and review.
+
+### 2. Interactive Modes
+
+- **Guide:** 5-step interactive repository tour + deterministic **Ask the Map** Q&A with live canvas spotlighting.
+- **Features:** Auto-discovers platform features (pages, API routes, controllers, CLI entries, hooks, handlers) and renders strict left-to-right **Feature Evolution** chains from foundations to final user surface.
+- **Changes:** Visual Git architecture diff (added/modified/removed modules, new cross-folder boundary crossings, impacted features, and new guardrail violations).
+- **Refactor Preview:** Simulate moving one or more files across folders with live before/after folder cohesion, exact relative import rewrites, and a copy-ready Markdown agent refactoring brief.
+- **Health & Guardrails:** Static diagnostics (cycles, cohesion, coupling, structural clones) plus visual architectural boundary rules (`From ↛ To`) with 1-click starter rules and live crimson violation overlays.
+- **Build → Reconstruct (Learn From Scratch):** Step through building any codebase from zero across 3 levels (`System` → `Area files` → `File functions`) in **Watch & Step** or **Challenge me** mode (with partial-order prerequisite checking and engineering rationale cards).
+- **Build → Blueprint (Greenfield Studio):** Design a brand-new architecture visually in `codemap.blueprint.json` before writing code, co-design live with AI agents via MCP, and watch modules light up **Planned → Partial → Implemented** (with unplanned drift & guardrail detection) as real code is written.
+- **Export & Share:** Native SVG, 2× crisp PNG, and Markdown/Mermaid PR briefs.
+
+---
+
+## Connect AI Coding Agents (MCP Server)
+
+CodeMap exposes **12 deterministic MCP tools** over stdio so Claude Code, Cursor, Codex, Windsurf, or Antigravity can query verified architecture facts and co-design blueprints live.
+
+Add to your agent's MCP config:
+
+```json
+{
+  "mcpServers": {
+    "codemap": {
+      "command": "npx",
+      "args": ["-y", "codemap", "mcp"]
+    }
+  }
+}
+```
+
+| Tool                       | Purpose                                                                                        |
+| -------------------------- | ---------------------------------------------------------------------------------------------- |
+| `codemap_overview`         | Bounded workspace overview: module counts, folder cohesion, misplaced files, platform features |
+| `codemap_search`           | Search indexed modules and symbols by substring                                                |
+| `codemap_inspect_module`   | Symbols, exports, incoming/outgoing links, and diagnostic profile for one file                 |
+| `codemap_trace`            | Forward, reverse, or two-way static call trace with backward input slicing                     |
+| `codemap_diagnostics`      | Boundary violations, cycles, cohesion, coupling, structural clones                             |
+| `codemap_impact`           | Reverse blast-radius analysis (importers, reverse callers, impacted workflows)                 |
+| `codemap_feature_map`      | Left-to-right cumulative Feature Evolution across folders                                      |
+| `codemap_diff`             | Architectural diff against any git ref (`HEAD`, `HEAD~1`, `main`, SHA)                         |
+| `codemap_plan_move`        | Read-only folder refactoring simulator with exact import rewrites & agent brief                |
+| `codemap_blueprint_read`   | Read `codemap.blueprint.json`, build order, and live reconciliation                            |
+| `codemap_blueprint_upsert` | Collaboratively create or update `codemap.blueprint.json` live on the canvas                   |
+| `codemap_blueprint_verify` | Verify real code against `codemap.blueprint.json` (progress, drift, violations, next step)     |
+
+---
+
+## CI & CLI Commands
+
+```sh
+# Print Markdown/Mermaid PR architecture diff report
+npx codemap report --diff HEAD~1
+
+# Export standalone architecture SVG diagram
+npx codemap report --svg > architecture.svg
+
+# Enforce boundary guardrails & diagnostics in CI (exits 2 on required violations)
+npx codemap check
+
+# Verify implementation against codemap.blueprint.json in CI (exits 2 on rule violations)
+npx codemap verify-blueprint
+```
+
+---
+
+## Polyglot Language Support
+
+| Language                    | Dependency Resolution                                              | Framework & Feature Detection                        | Level 4 Logic Flowcharts               |
+| --------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------- | -------------------------------------- |
+| **TypeScript / JavaScript** | Full TS compiler + `tsconfig`/`jsconfig` + virtual JS fallback     | Next.js, React, Express, Fastify, NestJS, Vite, etc. | Full AST control-flow + static tracing |
+| **Python**                  | Relative & package imports (`requirements.txt` / `pyproject.toml`) | FastAPI, Django, Flask, Pydantic                     | Full Python control-flow               |
+| **Go**                      | `go.mod` module paths & package resolution                         | Gin, Echo, Fiber, Chi, `net/http`                    | Full Go control-flow                   |
+| **Rust**                    | `Cargo.toml`, `mod`, `use crate::/super::/self::`                  | Axum, Actix-Web, Rocket, Tokio                       | Full Rust control-flow                 |
+
+---
+
+## Developing From Source
+
+Monorepo development uses Node.js 24 and pnpm 10:
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
-pnpm check
-pnpm canvas
+pnpm check          # Biome lint + format check + strict tsc + 100+ unit/integration/boundary tests
+pnpm canvas         # Start local dev server on http://127.0.0.1:4173/
+pnpm release:pack   # Build self-contained npm package & .tgz tarball in release/codemap/
 ```
 
-Open the loopback address printed by the server, normally [127.0.0.1:4173](http://127.0.0.1:4173/). Use a trusted checkout and local machine. Indexed source is available to local processes while the server runs. Press Ctrl+C to stop it. To print the same project index as JSON, run `pnpm --silent index codemap`.
+See [AGENTS.md](AGENTS.md) for the Engineering Constitution and [docs/](docs/) for detailed architecture contracts and ADRs.
 
-Choose **Trace** and search for `readSelection`. Select its call to `validateSelection` on the map to see the exact source statement. Use **Slice inputs** to isolate relevant data and guards, or switch to **Reverse** to find callers. The [tracing guide](docs/functionality.md) covers supported syntax, unresolved dispatch and analysis limits.
+## License
 
-Open **Health** for [architectural diagnostics](docs/diagnostics.md). Review cohesion, coupling, matching function bodies, boundary rules and workflow contributions on the same map. Run `pnpm --silent diagnostics codemap` to print the report with its index. See [codemap.json](codemap.json) for the repository's declared rules, roles and entries.
-
-Choose **Design** to open the [proposal sandbox](docs/proposals.md). Start with indexed modules or a blank architecture, declare ports, check proposed connections and compare versions. **Export JSON** preserves every branch before you reload the tab.
-
-Choose **Trace → Coverage** for [architectural evaluation](docs/evaluation.md). Compare individual tests against the selected functionality, inspect observed branches and export verification gaps. Try the indexed `testLeads` function with its own suite.
-
-Choose **Trace → Runtime** for [local runtime intelligence](docs/runtime.md). Record bounded execution events (`pnpm --silent evaluate --runtime ...`) and replay observed calls, timing, state writes, failures and case diffs directly on the map.
-
-Run `pnpm --silent mcp codemap` to expose CodeMap’s read-only [MCP server](docs/mcp.md) to external coding agents over stdio (`codemap_overview`, `codemap_search`, `codemap_inspect_module`, `codemap_trace`, `codemap_diagnostics`, `codemap_impact`).
-
-Use **Design → History → Review implementation** to inspect a proposal. The [controlled implementation guide](docs/transactions.md) walks through CLI approval, isolated TypeScript dependency edits, verification with a trusted Node test suite and guarded rollback.
-
-The [project index](docs/project-index.md) follows `tsconfig.json` and its project references. Find `TypeScriptProject` in the CLI module's bindings. Its dependency points to a package entry point and the binding points to the class definition behind that entry point. To focus on a single project, use `pnpm --silent index codemap apps/cli/tsconfig.json`.
-
-Run project mode only in a trusted, stable checkout. It captures TypeScript and configuration candidates under the working directory before filtering by project. The limit is 10,000 inputs and 64 MiB. Output can contain sensitive paths, names and specifiers.
-
-### Inspect a selection without a project
-
-```sh
-pnpm --silent analyze codemap apps/cli/src/index.ts apps/cli/src/read-selection.ts
-```
-
-The example analyzes CodeMap itself. Find `./read-selection.js` in the JSON. It points from `apps/cli/src/index.ts` to `apps/cli/src/read-selection.ts`. The `node:fs` import remains unresolved because it names a built-in module outside the supported file resolution policy. Reverse the input order to get the same snapshot.
-
-After `pnpm build` you can also invoke `node apps/cli/dist/index.js --help`. To inspect another local checkout, run the built entry point by absolute path from that checkout. Use an identifier such as `my-project` followed by relative file paths. The identifier is a label you supply. It does not request network access.
-
-**Use a trusted, stable working directory.** Select 1–256 UTF-8 `.ts` or `.tsx` files totaling at most 4 MiB. Use forward slashes, exact case and portable names. Declaration files, traversal, links and duplicate paths are rejected. The command does not install, execute or follow dependencies of the inspected sources. Output includes file names and import specifiers, which can be sensitive. Keep it local unless authorized to share it.
-
-## Work in the repository
-
-| Command          | What it checks or changes                                                                 |
-| ---------------- | ----------------------------------------------------------------------------------------- |
-| `pnpm check`     | Lint, formatting, strict compilation, build, contract, integration and boundary tests     |
-| `pnpm build`     | Emit the application and its dependencies to package-local `dist` directories             |
-| `pnpm clean`     | Remove TypeScript project outputs before a clean build                                    |
-| `pnpm test`      | Build, then run the Node test suite. The link test uses the installed pnpm workspace link |
-| `pnpm format`    | Apply Biome formatting. The original engineering guides are excluded                      |
-| `pnpm benchmark` | Check a 200-module selection and a 2,000-module project cycle before and after an edit    |
-| `pnpm audit`     | Check the lockfile against registry advisories. Requires network access                   |
-
-The [verification workflow](.github/workflows/verify.yml) targets Windows and Linux. Keep builds reproducible with the pinned toolchain and frozen lockfile. Review lifecycle script requirements before enabling any.
-
-## Read before changing the design
-
-1. [Engineering constitution](AGENTS.md), [foundational guide](implementation_guide.md) and [architectural health guide](implementation_guide_two.md) define the engineering and product intent.
-2. [Architecture and snapshot contract](docs/architecture.md) describes the current implementation, its limitations and the proposed interactions. [ADR 0001](docs/decisions/0001-local-analysis.md) records the first trade-offs.
-3. [Edge cases](docs/edge-cases.md) and [roadmap and evaluation](docs/roadmap.md) track unresolved risks, product decisions and acceptance criteria.
-
-Before adding a capability, define the observable behavior and a failure case. Add a fixture, implement the smallest coherent change, run the checks and review the diff. Changes to package dependencies require an explicit review of [the boundary policy](tests/architecture.test.ts). Describe any change to evidence semantics, compatibility or trust boundaries in the same review.
+[MIT](LICENSE)

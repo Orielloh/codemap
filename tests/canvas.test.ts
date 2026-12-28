@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -210,4 +210,50 @@ test("canvas publishes complete revisions and serves only their indexed source",
     )
   ).json()) as { functions: { name: string }[] };
   assert.equal(pyLogic.functions[0]?.name, "compute_total");
+});
+
+test("unified CLI handles help, version, and .gitignore filtering in project scans", async (t) => {
+  const cliPath = resolve("apps/cli/dist/cli.js");
+  const helpOut = execFileSync(process.execPath, [cliPath, "--help"], { encoding: "utf8" });
+  assert.match(helpOut, /Google Maps for code/);
+  assert.match(helpOut, /codemap mcp/);
+  assert.match(helpOut, /codemap --blueprint/);
+
+  const verOut = execFileSync(process.execPath, [cliPath, "--version"], { encoding: "utf8" });
+  assert.match(verOut, /^codemap v\d+\.\d+\.\d+/);
+
+  // Verify .gitignore skips ignored directories & files while indexing real sources
+  const root = mkdtempSync(join(tmpdir(), "codemap-gitignore-"));
+  mkdirSync(join(root, "src"), { recursive: true });
+  mkdirSync(join(root, "generated"), { recursive: true });
+  writeFileSync(join(root, ".gitignore"), "# ignore generated\ngenerated/\n*.min.js\n");
+  writeFileSync(join(root, "src", "app.js"), "export function main() { return 1; }\n");
+  writeFileSync(join(root, "src", "bundle.min.js"), "export const x = 1;\n");
+  writeFileSync(join(root, "generated", "schema.js"), "export const gen = 1;\n");
+
+  const child = spawn(process.execPath, [cliPath, root, "--port", "0", "--no-open"], {
+    env: { ...process.env, CODEMAP_PORT: "0" },
+    timeout: 15000,
+  });
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      const terminated = once(child, "exit");
+      child.kill();
+      await terminated;
+    }
+    rmSync(root, { recursive: true, force: true });
+  });
+  const [msg] = await once(child.stdout, "data", { signal: AbortSignal.timeout(8000) });
+  const url = String(msg).match(/http:\/\/127\.0\.0\.1:\d+\//)?.[0];
+  assert.ok(url);
+  const idx = (await (
+    await fetch(`${url}index`, {
+      headers: { "Sec-Fetch-Site": "same-origin", "X-CodeMap": "canvas" },
+      signal: t.signal,
+    })
+  ).json()) as { modules: { path: string }[] };
+  assert.deepEqual(
+    idx.modules.map((m) => m.path),
+    ["src/app.js"],
+  );
 });
