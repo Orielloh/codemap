@@ -19,7 +19,7 @@ import { projectPaths, readProject } from "../apps/cli/dist/read-selection.js";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outDir = join(rootDir, "demo");
-const snapshotsDir = join(outDir, "snapshots");
+const snapshotsDir = join(outDir, "app", "snapshots");
 
 function copyJsOnly(srcDir, destDir) {
   mkdirSync(destDir, { recursive: true });
@@ -321,13 +321,22 @@ pub fn post_transfer(current: i64, delta: i64) -> i64 {
   return { current, baseline, blueprint };
 }
 
-// Prepare clean demo directory
-rmSync(outDir, { recursive: true, force: true });
-mkdirSync(join(outDir, "dist"), { recursive: true });
-mkdirSync(join(outDir, "air"), { recursive: true });
-mkdirSync(snapshotsDir, { recursive: true });
+// Prepare clean demo directory:
+//   demo/               -> Landing page (Three.js hero), /docs/, /llms.txt, /agent-instructions.md
+//   demo/app/           -> Full interactive static CodeMap Canvas app
+const appDir = join(outDir, "app");
+const appSnapshotsDir = join(appDir, "snapshots");
 
-// 1. Copy static Canvas UI & Air browser bundle
+rmSync(outDir, { recursive: true, force: true });
+mkdirSync(join(appDir, "dist"), { recursive: true });
+mkdirSync(join(appDir, "air"), { recursive: true });
+mkdirSync(appSnapshotsDir, { recursive: true });
+
+// 1. Copy public landing page, docs, Three.js hero, and agent instruction files from site/
+const siteDir = join(rootDir, "site");
+cpSync(siteDir, outDir, { recursive: true });
+
+// 2. Copy static Canvas UI & Air browser bundle into demo/app/
 const canvasDir = join(rootDir, "apps", "canvas");
 const rawHtml = readFileSync(join(canvasDir, "index.html"), "utf8");
 const demoImportMap = JSON.stringify({ imports: { "@codemap/air": "./air/index.js" } });
@@ -338,20 +347,25 @@ const demoHtml = rawHtml
   .replace('href="/sandbox.css"', 'href="./sandbox.css"')
   .replace('src="/dist/index.js"', 'src="./dist/index.js"')
   .replace(
+    '<div class="brand">',
+    '<a class="brand" href="../" title="Back to CodeMap Home & Docs" style="text-decoration:none;color:inherit">',
+  )
+  .replace("CodeMap</div>", "CodeMap</a>")
+  .replace(
     "<!--workspace-imports-->",
     `<meta name="codemap-demo" content="1">\n  <script type="importmap">${demoImportMap}</script>`,
   );
-writeFileSync(join(outDir, "index.html"), demoHtml);
+writeFileSync(join(appDir, "index.html"), demoHtml);
 
 for (const file of readdirSync(canvasDir)) {
   if (file.endsWith(".css")) {
-    cpSync(join(canvasDir, file), join(outDir, file));
+    cpSync(join(canvasDir, file), join(appDir, file));
   }
 }
-copyJsOnly(join(canvasDir, "dist"), join(outDir, "dist"));
-copyJsOnly(join(rootDir, "packages", "air", "dist"), join(outDir, "air"));
+copyJsOnly(join(canvasDir, "dist"), join(appDir, "dist"));
+copyJsOnly(join(rootDir, "packages", "air", "dist"), join(appDir, "air"));
 
-// 2. Generate showcase snapshots
+// 3. Generate showcase snapshots inside demo/app/snapshots/
 const poly = createPolyglotShowcaseFiles();
 const polySnapshot = buildSnapshot(
   "acme-polyglot-saas",
@@ -374,7 +388,7 @@ const codemapSnapshot = buildSnapshot(
 const manifest = [];
 for (const snap of [polySnapshot, codemapSnapshot]) {
   const filename = `${snap.id}.json`;
-  const target = join(snapshotsDir, filename);
+  const target = join(appSnapshotsDir, filename);
   writeFileSync(target, JSON.stringify(snap));
   const kb = (statSync(target).size / 1024).toFixed(1);
   console.log(`Built demo snapshot ${filename} (${snap.index.modules.length} modules, ${kb} KiB)`);
@@ -386,7 +400,7 @@ for (const snap of [polySnapshot, codemapSnapshot]) {
     frameworks: snap.frameworks,
   });
 }
-writeFileSync(join(snapshotsDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+writeFileSync(join(appSnapshotsDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 writeFileSync(
   join(outDir, "_headers"),
   [
@@ -395,15 +409,23 @@ writeFileSync(
     "  X-Frame-Options: DENY",
     "  Referrer-Policy: strict-origin-when-cross-origin",
     "",
-    "/snapshots/*",
+    "/llms.txt",
+    "  Content-Type: text/markdown; charset=utf-8",
     "  Cache-Control: public, max-age=300",
     "",
-    "/air/*",
+    "/agent-instructions.md",
+    "  Content-Type: text/markdown; charset=utf-8",
+    "  Cache-Control: public, max-age=300",
+    "",
+    "/app/snapshots/*",
+    "  Cache-Control: public, max-age=300",
+    "",
+    "/app/air/*",
     "  Cache-Control: public, max-age=3600",
     "",
-    "/dist/*",
+    "/app/dist/*",
     "  Cache-Control: public, max-age=3600",
     "",
   ].join("\n"),
 );
-console.log(`Static web demo ready at ${outDir}`);
+console.log(`Static web site & demo ready at ${outDir}`);

@@ -1,0 +1,76 @@
+# CodeMap — Agent & Developer Reference (llms.txt)
+
+> CodeMap is a local-first, deterministic spatial architecture tool ("Google Maps for code") and MCP server for TypeScript, JavaScript, Python, Go, and Rust repositories.
+
+- Live Interactive Demo: https://codemap.codemap-f74.workers.dev/app/
+- Documentation: https://codemap.codemap-f74.workers.dev/docs/
+- Ready-to-use AGENTS.md snippet: https://codemap.codemap-f74.workers.dev/agent-instructions.md
+
+## Install & Run Locally (Node.js 20.11+)
+
+```sh
+# Open live visual architecture map for current directory
+npx codemap
+
+# Map a specific local directory or public GitHub repository
+npx codemap ./path/to/repo
+npx codemap https://github.com/owner/repo
+
+# Start Greenfield Blueprint Studio on an empty or existing folder
+npx codemap --blueprint ./my-new-app
+
+# Run architectural guardrail checks in CI or locally (exits 2 on violations)
+npx codemap check
+
+# Verify real code against codemap.blueprint.json (exits 2 on rule violations)
+npx codemap verify-blueprint
+
+# Print Markdown/Mermaid PR architecture diff report or standalone SVG
+npx codemap report --diff HEAD~1
+npx codemap report --svg > architecture.svg
+
+# Install local git pre-push guardrail hook (no CI platform required)
+npx codemap hooks install
+```
+
+## Connect CodeMap MCP Server
+
+### Claude Code
+```sh
+claude mcp add codemap -- npx -y codemap mcp
+```
+
+### Cursor / Codex / Windsurf / Antigravity (`mcp.json`)
+```json
+{
+  "mcpServers": {
+    "codemap": {
+      "command": "npx",
+      "args": ["-y", "codemap", "mcp"]
+    }
+  }
+}
+```
+
+## Available MCP Tools (12 Deterministic Tools)
+
+1. `codemap_overview` — Bounded repository overview: module counts, folder cohesion grades, misplaced files, and discovered Platform Features.
+2. `codemap_search` — Search modules and symbols by substring and return canonical IDs.
+3. `codemap_inspect_module` — Inspect symbols, exports, incoming dependents, outgoing dependencies, and diagnostics for one file.
+4. `codemap_trace` — Static forward, reverse, or two-way call trace with optional backward input slicing.
+5. `codemap_diagnostics` — Architectural diagnostics: boundary violations, circular dependencies, folder cohesion, coupling, structural clones.
+6. `codemap_impact` — Reverse blast-radius analysis: direct importers, transitive dependents, reverse callers, and impacted workflows.
+7. `codemap_feature_map` — Left-to-right cumulative Feature Evolution across folders from foundations to final user surface.
+8. `codemap_diff` — Architecture diff against a git ref (`HEAD`, `HEAD~1`, `main`, or commit SHA).
+9. `codemap_plan_move` — Read-only folder refactoring simulator: before/after folder cohesion, cross-folder edge deltas, exact import rewrites, and a Markdown brief.
+10. `codemap_blueprint_read` — Read `codemap.blueprint.json`, ordered build sequence, and live Planned vs. Partial vs. Implemented reconciliation.
+11. `codemap_blueprint_upsert` — Collaboratively create or update `codemap.blueprint.json` (layers, planned modules, planned functions, supply links, boundary guardrails) live on the canvas.
+12. `codemap_blueprint_verify` — Verify actual code against `codemap.blueprint.json`: completion %, missing functions/links, unplanned file drift, boundary violations, and next recommended module to build.
+
+## Recommended Agent Workflow
+
+- **Before exploring or editing unfamiliar code:** Call `codemap_overview` and `codemap_feature_map` instead of grepping blindly across the entire repo.
+- **Before modifying shared modules or exports:** Call `codemap_impact` to see every direct and transitive consumer.
+- **Before moving files across folders:** Call `codemap_plan_move` to check cohesion impact and exact relative import rewrites.
+- **Before starting a new project or major feature:** Co-design `codemap.blueprint.json` with `codemap_blueprint_upsert` (foundations on the left, entry points on the right, boundary rules explicitly declared).
+- **After implementing each module:** Call `codemap_blueprint_verify` and `codemap_diagnostics` to confirm zero boundary violations and zero unplanned drift.

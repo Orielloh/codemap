@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CodeMap — Google Maps for code</title>
+  <meta name="description" content="Local-first, deterministic architecture maps, plain-English logic flowcharts, interactive reconstruction, greenfield blueprints, and MCP tools for engineers and AI coding agents.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23265cf5' d='M2 8 11 3l10 5 9-5v21l-9 5-10-5-9 5Z'/%3E%3Cpath stroke='%23fff' stroke-width='2' fill='none' d='M11 3v21m10-16v21M2 20l9-7 10 5 9-8'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./site.css">
+  <script type="module" src="./hero3d.js"></script>
+  <script type="module" src="./site.js"></script>
+</head>
+<body>
+  <header class="site-nav">
+    <div class="nav-inner">
+      <a class="brand" href="./">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path fill="#265cf5" d="M2 8 11 3l10 5 9-5v21l-9 5-10-5-9 5Z"/>
+          <path stroke="#fff" stroke-width="2" fill="none" d="M11 3v21m10-16v21M2 20l9-7 10 5 9-8"/>
+        </svg>
+        CodeMap
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="./docs/">Docs</a>
+        <a href="#agents">For AI Agents</a>
+        <a href="./llms.txt">llms.txt</a>
+        <a class="nav-cta" href="./app/">Open Live Demo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-inner">
+        <div class="hero-copy">
+          <h1>Google Maps for code.</h1>
+          <p class="hero-lead">
+            A local-first spatial architecture environment for engineers and AI coding agents. Zoom from a full repository down to plain-English logic flowcharts, design blueprints before coding, and keep every boundary verified.
+          </p>
+          <div class="hero-actions">
+            <a class="btn-primary" href="./app/">Launch Interactive Demo</a>
+            <div class="cmd-pill">
+              <code><span class="prompt">$</span>npx codemap</code>
+              <button type="button" class="copy-mini" data-copy-text="npx codemap" aria-label="Copy npx codemap command">Copy</button>
+            </div>
+          </div>
+          <div class="hero-meta">
+            <span><i class="dot-live"></i>Runs locally, zero telemetry</span>
+            <span>TypeScript · Python · Go · Rust</span>
+            <span>MIT Open Source</span>
+          </div>
+        </div>
+
+        <section class="stage-frame" aria-label="Interactive 3D architecture preview">
+          <canvas id="hero-3d-canvas"></canvas>
+          <div id="hero-3d-labels" class="stage-labels"></div>
+          <div class="stage-hud">
+            <div class="stage-pills">
+              <button type="button" class="stage-btn active" data-scene-mode="supply">Supply Flow</button>
+              <button type="button" class="stage-btn" data-scene-mode="blueprint">Blueprint Status</button>
+              <button type="button" class="stage-btn" data-scene-mode="feature">Feature Chain</button>
+            </div>
+            <div id="hero-3d-caption" class="stage-caption">Drag to orbit</div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>See how a codebase actually works</h2>
+        <p>Every node, supply arrow, folder boundary, and logic branch is derived deterministically from static analysis—never guessed by an LLM.</p>
+      </div>
+
+      <div class="feature-stack">
+        <div class="feature-row">
+          <div class="feature-copy">
+            <h3>Zoom from the whole repository down to plain-English logic</h3>
+            <p>Start at the system map to see how packages feed each other from left to right. Zoom straight into physical folders, file internals, and full control-flow diagrams translated into clear everyday language.</p>
+            <ul class="feature-points">
+              <li>Directional supply arrows always point from provider to consumer</li>
+              <li>Folder boundaries surface cohesion scores and misplaced files</li>
+              <li>Plain-English flowchart toggle turns branches, guards, and calls into readable steps</li>
+            </ul>
+          </div>
+          <div class="feature-visual">
+            <div class="mini-flow">
+              <div class="zoom-strip">
+                <div class="zoom-box">
+                  <strong>World</strong>
+                  <span>Packages &amp; supply direction</span>
+                </div>
+                <div class="zoom-box">
+                  <strong>Folders</strong>
+                  <span>Cohesion &amp; boundaries</span>
+                </div>
+                <div class="zoom-box">
+                  <strong>Internals</strong>
+                  <span>Symbols &amp; call graph</span>
+                </div>
+                <div class="zoom-box highlight">
+                  <strong>Flowchart</strong>
+                  <span>Plain-English logic</span>
+                </div>
+              </div>
+              <div class="logic-card">
+                <div class="logic-row">
+                  <span>Start chargeOrder(amount, account)</span>
+                  <code>entry</code>
+                </div>
+                <div class="logic-row decision">
+                  <span>Check if amount is zero or negative</span>
+                  <code>amount &lt;= 0</code>
+                </div>
+                <div class="logic-row ok">
+                  <span>Create invoice and return receipt</span>
+                  <code>return invoice</code>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="feature-row reverse">
+          <div class="feature-copy">
+            <h3>Rebuild any codebase from step zero</h3>
+            <p>Open Build mode to learn or teach how a real system fits together. Step through foundations to entry points across areas, files, and functions—or switch on Challenge mode to test your engineering intuition.</p>
+            <ul class="feature-points">
+              <li>Topologically ordered build sequence across areas, files, and leaf-to-caller functions</li>
+              <li>Challenge mode accepts any valid ready next step and explains missing prerequisites</li>
+              <li>Jump straight from any function step into its plain-English flowchart</li>
+            </ul>
+          </div>
+          <div class="feature-visual">
+            <div class="bp-preview-grid">
+              <div class="bp-card done">
+                <span class="bp-pill done">Built #1</span>
+                <strong>air</strong>
+                <span>Zero-dependency core foundation feeding every downstream layer.</span>
+              </div>
+              <div class="bp-card done">
+                <span class="bp-pill done">Built #2</span>
+                <strong>analysis</strong>
+                <span>Builds on air to index TypeScript, Python, Go, and Rust.</span>
+              </div>
+              <div class="bp-card next">
+                <span class="bp-pill next">Ready next</span>
+                <strong>canvas</strong>
+                <span>Prerequisites met—unlocks the interactive visual workspace.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-copy">
+            <h3>Design greenfield systems before writing code</h3>
+            <p>Start CodeMap on an empty folder to sketch layers, modules, planned functions, supply links, and boundary guardrails in a portable <code>codemap.blueprint.json</code>. As you or your agent write code, blocks light up live.</p>
+            <ul class="feature-points">
+              <li>Live reconciliation flags Planned, Partial, Implemented, and unplanned drift</li>
+              <li>Enforce architectural guardrails in <code>codemap.json</code> or local git pre-push hooks</li>
+              <li>Simulate folder refactors with exact import rewrites before moving a single file</li>
+            </ul>
+          </div>
+          <div class="feature-visual">
+            <div class="bp-preview-grid">
+              <div class="bp-card done">
+                <span class="bp-pill done">Implemented</span>
+                <strong>core/types.ts</strong>
+                <span>All planned exports and validation functions verified.</span>
+              </div>
+              <div class="bp-card partial">
+                <span class="bp-pill partial">Partial</span>
+                <strong>data/store.ts</strong>
+                <span>File exists; missing planned export <code>createStore()</code>.</span>
+              </div>
+              <div class="bp-card next">
+                <span class="bp-pill next">Next to build</span>
+                <strong>notify/worker.ts</strong>
+                <span>Upstream contracts satisfied and ready for implementation.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="agents" class="section-alt">
+      <div class="section">
+        <div class="section-header">
+          <h2>Connect your AI coding agent</h2>
+          <p>CodeMap ships a local stdio MCP server with twelve deterministic tools so Claude Code, Cursor, Codex, Windsurf, and Antigravity query real architecture facts and co-design blueprints live.</p>
+        </div>
+
+        <div class="tabs-shell" data-tabs>
+          <div class="tabs-bar">
+            <div class="tab-buttons" role="tablist" aria-label="Agent configuration">
+              <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab="claude">Claude Code</button>
+              <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="cursor">Cursor / Codex / Windsurf</button>
+              <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="prompt">AGENTS.md Instructions</button>
+              <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="llms">One-Line Agent Prompt</button>
+            </div>
+            <a class="copy-mini" href="./docs/#agents">Full Agent Guide</a>
+          </div>
+
+          <div class="tab-panel" data-panel="claude">
+            <p class="tab-note">Register CodeMap's local MCP server in Claude Code with one command:</p>
+            <div class="code-block">
+              <button type="button" class="copy-btn" data-copy="code-claude">Copy</button>
+              <pre id="code-claude">claude mcp add codemap -- npx -y codemap mcp</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="cursor" hidden>
+            <p class="tab-note">Add this entry to <code>.cursor/mcp.json</code> or your MCP client configuration:</p>
+            <div class="code-block">
+              <button type="button" class="copy-btn" data-copy="code-cursor">Copy</button>
+              <pre id="code-cursor">{
+  "mcpServers": {
+    "codemap": {
+      "command": "npx",
+      "args": ["-y", "codemap", "mcp"]
+    }
+  }
+}</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="prompt" hidden>
+            <p class="tab-note">Drop this block into your repository's <code>AGENTS.md</code>, <code>CLAUDE.md</code>, or <code>.cursorrules</code> so your agent uses CodeMap automatically:</p>
+            <div class="code-block">
+              <button type="button" class="copy-btn" data-copy="code-agents-md">Copy</button>
+              <pre id="code-agents-md">## Architecture Grounding with CodeMap
+
+- Before exploring unfamiliar code, call `codemap_overview` and `codemap_feature_map`.
+- Before changing shared modules or exports, call `codemap_impact` to check blast radius.
+- Before moving files between folders, call `codemap_plan_move` to verify cohesion and import rewrites.
+- When designing a new subsystem or greenfield project, update `codemap.blueprint.json` with `codemap_blueprint_upsert` first.
+- After implementing changes, run `codemap_diagnostics` and `codemap_blueprint_verify` to confirm zero boundary violations and zero unplanned drift.</pre>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="llms" hidden>
+            <p class="tab-note">Or hand your agent the live machine-readable specification directly in chat:</p>
+            <div class="code-block">
+              <button type="button" class="copy-btn" data-copy="code-llms">Copy</button>
+              <pre id="code-llms">Read https://codemap.codemap-f74.workers.dev/llms.txt and configure CodeMap MCP and architectural guardrails for this repository.</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-header">
+        <h2>Works across your stack, entirely on your machine</h2>
+        <p>Zero-dependency analyzers run locally in Node.js 20.11+. No cloud indexing, no accounts, and no source code leaving your laptop.</p>
+      </div>
+
+      <div class="lang-grid">
+        <div class="lang-tile">
+          <strong>TypeScript &amp; JavaScript</strong>
+          <p>Full compiler resolution, project references, virtual JS support, static call tracing, and Next.js / React / Express / NestJS detection.</p>
+        </div>
+        <div class="lang-tile">
+          <strong>Python</strong>
+          <p>Relative and package import resolution, FastAPI / Django / Flask / Pydantic detection, and control-flow logic diagrams.</p>
+        </div>
+        <div class="lang-tile">
+          <strong>Go</strong>
+          <p><code>go.mod</code> package graph resolution, Gin / Echo / Fiber / Chi handler surfacing, and Go function flowcharts.</p>
+        </div>
+        <div class="lang-tile">
+          <strong>Rust</strong>
+          <p><code>Cargo.toml</code>, <code>mod</code>, and <code>crate::</code> / <code>super::</code> resolution, Axum / Actix / Rocket detection, and Rust flowcharts.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>CodeMap · MIT License · Local-first spatial software engineering</span>
+      <div class="footer-links">
+        <a href="./app/">Live Demo</a>
+        <a href="./docs/">Documentation</a>
+        <a href="./agent-instructions.md">AGENTS.md Kit</a>
+        <a href="./llms.txt">llms.txt</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

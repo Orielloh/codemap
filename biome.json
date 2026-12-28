@@ -11,6 +11,7 @@
       "!!demo",
       "!!release",
       "!!.cloudflare",
+      "!!site/vendor",
       "!!AGENTS.md",
       "!!implementation_guide.md",
       "!!implementation_guide_two.md"
