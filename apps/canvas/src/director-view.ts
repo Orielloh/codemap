@@ -1,3 +1,4 @@
+import type { ProductCapabilityMap } from "@codemap/air";
 import { button, el } from "./dom.js";
 
 export type DirectorView =
@@ -29,10 +30,17 @@ export type CanvasDirective =
       readonly title: string;
       readonly summary?: string;
       readonly steps: readonly DirectorStop[];
+    }
+  | {
+      readonly kind: "feature-story";
+      readonly seq: number;
+      readonly issuedAt: string;
+      readonly story: ProductCapabilityMap;
     };
 
 export interface DirectorHost {
   readonly executeStop: (stop: DirectorStop) => void;
+  readonly openFeatureStory: (story: ProductCapabilityMap) => void;
 }
 
 /**
@@ -63,7 +71,7 @@ export function agentDirector(host: DirectorHost) {
   }
 
   function currentStops(): readonly DirectorStop[] {
-    if (!activeDirective) return [];
+    if (!activeDirective || activeDirective.kind === "feature-story") return [];
     return activeDirective.kind === "focus" ? [activeDirective.stop] : activeDirective.steps;
   }
 
@@ -156,6 +164,12 @@ export function agentDirector(host: DirectorHost) {
     if (directive.seq <= lastSeq) return;
     lastSeq = directive.seq;
     stopAutoPlay();
+    if (directive.kind === "feature-story") {
+      activeDirective = undefined;
+      if (root) root.hidden = true;
+      host.openFeatureStory(directive.story);
+      return;
+    }
     activeDirective = directive;
     stepIndex = 0;
     goToStep(0);

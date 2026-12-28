@@ -1,5 +1,20 @@
-import type { FeatureEvolution, FeatureEvolutionModule, PlatformFeature } from "@codemap/air";
-import { type FeatureCatalog, featureEvolutionQuery, featuresCatalog } from "./data.js";
+import {
+  type CapabilityLayer,
+  type CapabilityModule,
+  capabilityLayerLabels,
+  type FeatureEvolution,
+  type FeatureEvolutionModule,
+  type PlatformFeature,
+  type ProductCapabilityMap,
+  type ProductCapabilitySummary,
+} from "@codemap/air";
+import {
+  capabilitiesCatalog,
+  capabilityMapQuery,
+  type FeatureCatalog,
+  featureEvolutionQuery,
+  featuresCatalog,
+} from "./data.js";
 import type { DeepBounds } from "./deep-views.js";
 import { button, category, el, get, icon, svg } from "./dom.js";
 import { basename, type Graph } from "./graph.js";
@@ -33,7 +48,13 @@ export function featurePanel(actions: FeaturePanelActions) {
   let openState = false;
   let currentModel: Graph | undefined;
   let catalog: FeatureCatalog | undefined;
+  let capabilities: readonly ProductCapabilitySummary[] = [];
+  let sidebarTab: "capabilities" | "scripts" = "capabilities";
   let activeEvo: FeatureEvolution | undefined;
+  let activeStory: ProductCapabilityMap | undefined;
+  let storyBuildCursor = 1;
+  let storyShowAll = false;
+  let storyCardBoxes = new Map<string, { x: number; y: number; w: number; h: number }>();
   let placedModules: readonly PlacedEvolutionModule[] = [];
   let activeIdx = 0;
   let tourTimer: number | undefined;
@@ -44,7 +65,8 @@ export function featurePanel(actions: FeaturePanelActions) {
     window.clearInterval(tourTimer);
     tourTimer = undefined;
     playing = false;
-    updateTourBar();
+    if (activeStory) updateStoryBar();
+    else updateTourBar();
   }
 
   /** Computes all transitive upstream providers and downstream consumers of a module inside the feature. */
@@ -426,6 +448,421 @@ export function featurePanel(actions: FeaturePanelActions) {
     updateTourBar();
   }
 
+  const layerShort: Readonly<Record<CapabilityLayer, string>> = {
+    database: "DB",
+    core: "CORE",
+    agent: "AGENT",
+    api: "API",
+    ui: "UI",
+  };
+
+  function updateStoryVisuals(glide: boolean) {
+    if (!activeStory) return;
+    const world = get("world");
+    const limit = storyShowAll ? activeStory.modules.length : storyBuildCursor;
+    const currentMod =
+      activeStory.modules[Math.max(0, Math.min(limit - 1, activeStory.modules.length - 1))];
+    const builtIds = new Set(
+      activeStory.modules.filter((m) => m.buildStep <= limit).map((m) => m.moduleId),
+    );
+
+    for (const card of world.querySelectorAll<HTMLElement>(".cap-card")) {
+      const step = Number(card.dataset["step"] ?? "1");
+      const id = card.dataset["module"] ?? "";
+      card.classList.toggle("built", step <= limit);
+      card.classList.toggle("current", !storyShowAll && currentMod?.moduleId === id);
+      card.classList.toggle("upcoming", step > limit);
+    }
+    for (const edge of world.querySelectorAll<SVGGElement>(".cap-edge")) {
+      const from = edge.dataset["from"] ?? "";
+      const to = edge.dataset["to"] ?? "";
+      const active = builtIds.has(from) && builtIds.has(to);
+      edge.classList.toggle("built", active);
+      edge.classList.toggle("upcoming", !active);
+    }
+
+    if (glide && !storyShowAll && currentMod) {
+      const box = storyCardBoxes.get(currentMod.moduleId);
+      if (box) actions.panToBox(box.x, box.y, box.w, box.h, 0.94);
+    }
+    updateStoryBar();
+  }
+
+  function updateStoryBar() {
+    if (!openState || !activeStory?.modules.length) {
+      if (!activeEvo) tourBar.hidden = true;
+      return;
+    }
+    tourBar.hidden = false;
+    const total = activeStory.modules.length;
+    const idx = Math.max(0, Math.min(total - 1, (storyShowAll ? total : storyBuildCursor) - 1));
+    const mod: CapabilityModule | undefined = activeStory.modules[idx];
+    if (!mod) return;
+
+    const head = el("div", "tour-meta");
+    head.append(
+      el(
+        "span",
+        "tour-step-pill",
+        storyShowAll ? `Full Feature (${total})` : `Build Step ${mod.buildStep} / ${total}`,
+      ),
+      el("span", `cap-layer-pill ${mod.layer}`, capabilityLayerLabels[mod.layer]),
+      el("strong", "tour-title", basename(mod.path)),
+      el("span", "tour-file", `${mod.folder}/`),
+    );
+    const storyText = el("p", "tour-narrative", mod.narration);
+
+    const controls = el("div", "tour-controls");
+    const prevBtn = button(
+      "← Prev",
+      () => {
+        stopTour();
+        storyShowAll = false;
+        storyBuildCursor = Math.max(1, storyBuildCursor - 1);
+        updateStoryVisuals(true);
+      },
+      "tour-btn",
+    );
+    prevBtn.disabled = !storyShowAll && storyBuildCursor <= 1;
+
+    const playBtn = button(
+      playing ? "Pause" : "Auto-Build",
+      () => {
+        if (playing) {
+          stopTour();
+          return;
+        }
+        storyShowAll = false;
+        if (storyBuildCursor >= total) storyBuildCursor = 1;
+        playing = true;
+        updateStoryVisuals(true);
+        tourTimer = window.setInterval(() => {
+          if (!activeStory || storyBuildCursor >= activeStory.modules.length) {
+            stopTour();
+            return;
+          }
+          storyBuildCursor += 1;
+          updateStoryVisuals(true);
+        }, 3200);
+      },
+      playing ? "tour-btn primary" : "tour-btn",
+    );
+
+    const nextBtn = button(
+      "Next →",
+      () => {
+        stopTour();
+        storyShowAll = false;
+        storyBuildCursor = Math.min(total, storyBuildCursor + 1);
+        updateStoryVisuals(true);
+      },
+      "tour-btn primary",
+    );
+    nextBtn.disabled = !storyShowAll && storyBuildCursor >= total;
+
+    const modeBtn = button(
+      storyShowAll ? "Build from 0" : "Show all",
+      () => {
+        stopTour();
+        storyShowAll = !storyShowAll;
+        if (!storyShowAll) storyBuildCursor = 1;
+        updateStoryVisuals(!storyShowAll);
+        if (storyShowAll) actions.fit();
+      },
+      "tour-btn",
+    );
+
+    const logicBtn = button(
+      "Logic →",
+      () => {
+        stopTour();
+        actions.openFileLogic(mod.moduleId);
+      },
+      "tour-btn",
+    );
+
+    controls.append(prevBtn, playBtn, nextBtn, modeBtn, logicBtn);
+    tourBar.replaceChildren(head, storyText, controls);
+  }
+
+  function renderCapabilityStory(story: ProductCapabilityMap) {
+    stopTour();
+    activeEvo = undefined;
+    placedModules = [];
+    activeStory = story;
+    storyShowAll = !story.buildFromScratch;
+    storyBuildCursor = story.buildFromScratch ? 1 : story.modules.length;
+    storyCardBoxes = new Map();
+    statusEl.textContent = `${story.title} · ${story.summary}`;
+
+    const colW = 264;
+    const colGap = 78;
+    const cardH = 104;
+    const rowGap = 22;
+    const padX = 48;
+    const padTop = 98;
+    const colTop = 148;
+
+    const layers = story.layers.length ? story.layers : (["core"] as readonly CapabilityLayer[]);
+    const byLayer = new Map<CapabilityLayer, CapabilityModule[]>();
+    for (const l of layers) byLayer.set(l, []);
+    for (const m of story.modules) {
+      const list = byLayer.get(m.layer) ?? [];
+      list.push(m);
+      byLayer.set(m.layer, list);
+    }
+
+    let maxRows = 1;
+    for (const list of byLayer.values()) maxRows = Math.max(maxRows, list.length);
+    const totalW = padX * 2 + layers.length * colW + Math.max(0, layers.length - 1) * colGap;
+    const totalH = colTop + maxRows * (cardH + rowGap) + 84;
+
+    actions.renderCustom((world) => {
+      // Header banner inside the isolated Feature Canvas
+      const banner = el("div", "cap-banner");
+      banner.style.left = `${padX}px`;
+      banner.style.top = "20px";
+      banner.style.width = `${Math.max(460, totalW - padX * 2)}px`;
+      banner.append(
+        el(
+          "span",
+          "cap-banner-tag",
+          story.source === "agent-curated" ? "AGENT FEATURE STORY" : "PRODUCT FEATURE",
+        ),
+        el("strong", "cap-banner-title", story.title),
+        el("span", "cap-banner-sub", story.summary),
+      );
+      world.append(banner);
+
+      // Layer columns (left -> right: Database -> Core -> Agent -> API -> UI)
+      layers.forEach((layer, colIdx) => {
+        const x = padX + colIdx * (colW + colGap);
+        const colFrame = el("div", `cap-column ${layer}`);
+        colFrame.style.left = `${x - 14}px`;
+        colFrame.style.top = `${padTop}px`;
+        colFrame.style.width = `${colW + 28}px`;
+        colFrame.style.height = `${totalH - padTop - 36}px`;
+        const colHead = el("div", "cap-col-head");
+        colHead.append(
+          el("span", `cap-layer-pill ${layer}`, layerShort[layer]),
+          el("strong", "", capabilityLayerLabels[layer]),
+        );
+        colFrame.append(colHead);
+        world.append(colFrame);
+
+        const mods = byLayer.get(layer) ?? [];
+        mods.forEach((mod, rowIdx) => {
+          const y = colTop + rowIdx * (cardH + rowGap);
+          storyCardBoxes.set(mod.moduleId, { x, y, w: colW, h: cardH });
+        });
+      });
+
+      // SVG layer for solid static imports + colored dashed runtime seams
+      const layerSvg = svg("svg", {
+        class: "cap-edges",
+        width: totalW,
+        height: totalH,
+        viewBox: `0 0 ${totalW} ${totalH}`,
+      });
+      const defs = svg("defs");
+      for (const [id, fill] of [
+        ["cap-arrow-import", "#2563eb"],
+        ["cap-arrow-http", "#059669"],
+        ["cap-arrow-database", "#d97706"],
+        ["cap-arrow-ipc", "#7c3aed"],
+        ["cap-arrow-process", "#dc2626"],
+      ] as const) {
+        const marker = svg("marker", {
+          id,
+          viewBox: "0 0 10 10",
+          refX: 8,
+          refY: 5,
+          markerWidth: 7,
+          markerHeight: 7,
+          orient: "auto-start-reverse",
+        });
+        marker.append(svg("path", { d: "M 0 1.5 L 8.5 5 L 0 8.5 z", fill }));
+        defs.append(marker);
+      }
+      layerSvg.append(defs);
+
+      for (const edge of story.edges) {
+        const a = storyCardBoxes.get(edge.from);
+        const b = storyCardBoxes.get(edge.to);
+        if (!a || !b) continue;
+        const g = svg("g", { class: `cap-edge kind-${edge.kind}` });
+        g.dataset["from"] = edge.from;
+        g.dataset["to"] = edge.to;
+
+        const sameCol = Math.abs(a.x - b.x) < 10;
+        let dPath: string;
+        let lx: number;
+        let ly: number;
+        if (sameCol) {
+          const x1 = a.x + a.w;
+          const y1 = a.y + a.h / 2;
+          const y2 = b.y + b.h / 2;
+          const cx = x1 + 32;
+          dPath = `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x1} ${y2}`;
+          lx = cx + 6;
+          ly = (y1 + y2) / 2;
+        } else {
+          const leftToRight = a.x < b.x;
+          const x1 = leftToRight ? a.x + a.w : a.x;
+          const x2 = leftToRight ? b.x : b.x + b.w;
+          const y1 = a.y + a.h / 2;
+          const y2 = b.y + b.h / 2;
+          const mid = (x1 + x2) / 2;
+          dPath = `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`;
+          lx = mid;
+          ly = (y1 + y2) / 2 - 7;
+        }
+
+        const p = svg("path", {
+          class: "cap-line",
+          d: dPath,
+          "marker-end": `url(#cap-arrow-${edge.kind})`,
+        });
+        g.append(p);
+        if (edge.kind !== "import") {
+          const lbl = svg("text", { class: "cap-edge-label", x: lx, y: ly });
+          lbl.textContent = edge.label.slice(0, 28);
+          g.append(lbl);
+        }
+        layerSvg.append(g);
+      }
+      world.append(layerSvg);
+
+      // Interactive module cards
+      for (const mod of story.modules) {
+        const box = storyCardBoxes.get(mod.moduleId);
+        if (!box) continue;
+        const card = el("div", `cap-card ${mod.layer}`);
+        card.dataset["module"] = mod.moduleId;
+        card.dataset["step"] = String(mod.buildStep);
+        card.style.left = `${box.x}px`;
+        card.style.top = `${box.y}px`;
+        card.style.width = `${box.w}px`;
+        card.style.minHeight = `${box.h}px`;
+
+        const top = el("div", "cap-card-top");
+        top.append(
+          el("span", "cap-step-num", `#${mod.buildStep}`),
+          el("strong", "cap-card-name", basename(mod.path)),
+        );
+        const pathLine = el("div", "cap-card-folder", mod.folder);
+        const desc = el("div", "cap-card-note", mod.narration);
+        const foot = el("div", "cap-card-foot");
+        const logicBtn = button(
+          "Logic →",
+          () => actions.openFileLogic(mod.moduleId),
+          "cap-mini-btn",
+        );
+        const codeBtn = button("Code", () => actions.inspectCode(mod.moduleId), "cap-mini-btn");
+        foot.append(logicBtn, codeBtn);
+        card.append(top, pathLine, desc, foot);
+        card.onclick = (ev) => {
+          if ((ev.target as HTMLElement).closest("button")) return;
+          stopTour();
+          storyShowAll = false;
+          storyBuildCursor = mod.buildStep;
+          updateStoryVisuals(false);
+        };
+        world.append(card);
+      }
+
+      return { x: 0, y: 0, w: totalW, h: totalH };
+    }, true);
+
+    updateStoryVisuals(false);
+  }
+
+  async function loadCapability(params: { readonly id?: string; readonly query?: string }) {
+    if (!currentModel) return;
+    req?.abort();
+    const controller = new AbortController();
+    req = controller;
+    statusEl.textContent = "Mapping cross-service product feature…";
+    try {
+      const story = await capabilityMapQuery(currentModel, params, controller.signal);
+      if (controller.signal.aborted || !openState) return;
+      for (const item of listEl.querySelectorAll<HTMLButtonElement>(".feature-item")) {
+        item.classList.toggle("selected", item.dataset["cap"] === story.id);
+      }
+      renderCapabilityStory(story);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      statusEl.textContent = error instanceof Error ? error.message : "Could not map that feature.";
+    }
+  }
+
+  function renderSidebar(filterTerm = "") {
+    listEl.replaceChildren();
+    const switchRow = el("div", "feature-mode-tabs");
+    const capTab = button(
+      `Product Features (${capabilities.length})`,
+      () => {
+        sidebarTab = "capabilities";
+        renderSidebar(input instanceof HTMLInputElement ? input.value : "");
+      },
+      sidebarTab === "capabilities" ? "feature-mode-tab active" : "feature-mode-tab",
+    );
+    const scriptTab = button(
+      `Entry Scripts (${catalog?.features.length ?? 0})`,
+      () => {
+        sidebarTab = "scripts";
+        renderSidebar(input instanceof HTMLInputElement ? input.value : "");
+      },
+      sidebarTab === "scripts" ? "feature-mode-tab active" : "feature-mode-tab",
+    );
+    switchRow.append(capTab, scriptTab);
+    listEl.append(switchRow);
+
+    if (sidebarTab === "capabilities") {
+      const term = filterTerm.trim().toLowerCase();
+      const visible = term
+        ? capabilities.filter(
+            (c) => c.title.toLowerCase().includes(term) || c.summary.toLowerCase().includes(term),
+          )
+        : capabilities;
+      if (!visible.length) {
+        listEl.append(
+          el(
+            "p",
+            "feature-empty",
+            "Type any domain name (e.g. review, billing, auth) and press Enter to isolate that feature across all layers.",
+          ),
+        );
+        return;
+      }
+      for (const cap of visible) {
+        const btn = el("button", "feature-item");
+        btn.type = "button";
+        btn.dataset["cap"] = cap.id;
+        if (activeStory?.id === cap.id) btn.classList.add("selected");
+        const head = el("div", "feature-item-head");
+        head.append(
+          el("span", "feature-item-title", cap.title),
+          el("span", "cap-count-tag", `${cap.moduleCount} files`),
+        );
+        const pillRow = el("div", "cap-pill-row");
+        for (const l of cap.layers) {
+          pillRow.append(el("span", `cap-layer-pill ${l}`, layerShort[l]));
+        }
+        if (cap.seamCount > 0) {
+          pillRow.append(el("span", "cap-seam-tag", `${cap.seamCount} seams`));
+        }
+        const sub = el("div", "feature-item-sub", cap.summary);
+        btn.append(head, pillRow, sub);
+        btn.onclick = () => void loadCapability({ id: cap.id });
+        listEl.append(btn);
+      }
+      return;
+    }
+
+    if (catalog) renderScriptCatalog(catalog.features, filterTerm);
+  }
+
   async function loadEvolution(params: {
     readonly moduleId?: string;
     readonly entry?: string;
@@ -436,6 +873,7 @@ export function featurePanel(actions: FeaturePanelActions) {
     req?.abort();
     const controller = new AbortController();
     req = controller;
+    activeStory = undefined;
     statusEl.textContent = "Tracing feature evolution…";
     try {
       const evo = await featureEvolutionQuery(currentModel, params, controller.signal);
@@ -451,8 +889,7 @@ export function featurePanel(actions: FeaturePanelActions) {
     }
   }
 
-  function renderCatalog(items: readonly PlatformFeature[], filterTerm = "") {
-    listEl.replaceChildren();
+  function renderScriptCatalog(items: readonly PlatformFeature[], filterTerm = "") {
     const term = filterTerm.trim().toLowerCase();
     const visible = term
       ? items.filter(
@@ -522,18 +959,24 @@ export function featurePanel(actions: FeaturePanelActions) {
     const controller = new AbortController();
     req = controller;
     try {
-      const data =
+      const [data, caps] = await Promise.all([
         catalog && catalog.revision === model.index.revision
-          ? catalog
-          : await featuresCatalog(model, controller.signal);
+          ? Promise.resolve(catalog)
+          : featuresCatalog(model, controller.signal),
+        capabilitiesCatalog(model, controller.signal).catch(() => []),
+      ]);
       if (controller.signal.aborted || !openState) return;
       catalog = data;
-      renderCatalog(data.features);
+      capabilities = caps;
+      sidebarTab = initial ? "scripts" : caps.length > 0 ? "capabilities" : "scripts";
+      renderSidebar();
       if (initial) {
         await loadEvolution({
           moduleId: initial.moduleId,
           ...(initial.title ? { title: initial.title } : {}),
         });
+      } else if (caps[0]) {
+        await loadCapability({ id: caps[0].id });
       } else {
         const first = data.features[0];
         if (first) {
@@ -549,12 +992,24 @@ export function featurePanel(actions: FeaturePanelActions) {
     }
   }
 
+  function openStory(model: Graph, story: ProductCapabilityMap) {
+    currentModel = model;
+    openState = true;
+    panel.hidden = false;
+    toggle.setAttribute("aria-pressed", "true");
+    workspace.classList.add("feature-mode");
+    sidebarTab = "capabilities";
+    renderSidebar();
+    renderCapabilityStory(story);
+  }
+
   function close(notify = false) {
     if (!openState) return;
     req?.abort();
     stopTour();
     openState = false;
     activeEvo = undefined;
+    activeStory = undefined;
     placedModules = [];
     panel.hidden = true;
     tourBar.hidden = true;
@@ -567,13 +1022,14 @@ export function featurePanel(actions: FeaturePanelActions) {
     if (!(input instanceof HTMLInputElement)) return;
     const term = input.value.trim();
     if (!term) return;
-    void loadEvolution({ query: term });
+    if (sidebarTab === "capabilities") void loadCapability({ query: term });
+    else void loadEvolution({ query: term });
   }
 
   runBtn.onclick = submitQuery;
   if (input instanceof HTMLInputElement) {
     input.oninput = () => {
-      if (catalog) renderCatalog(catalog.features, input.value);
+      renderSidebar(input.value);
     };
     input.onkeydown = (e) => {
       if (e.key === "Enter") {
@@ -586,11 +1042,13 @@ export function featurePanel(actions: FeaturePanelActions) {
 
   return {
     open,
+    openStory,
     close,
     active: () => openState,
     currentEvolution: () => activeEvo,
     clearCache() {
       catalog = undefined;
+      capabilities = [];
     },
   };
 }

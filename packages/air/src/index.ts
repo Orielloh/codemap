@@ -34,6 +34,21 @@ export {
   type ChallengeResult,
   evaluateChallengePick,
 } from "./build-order.js";
+export {
+  buildCapabilityMap,
+  buildCustomFeatureStory,
+  type CapabilityEdge,
+  type CapabilityLayer,
+  type CapabilityModule,
+  type CustomFeatureModuleSpec,
+  type CustomFeatureStorySpec,
+  capabilityLayerLabels,
+  capabilityLayerOrder,
+  classifyCapabilityLayer,
+  discoverProductCapabilities,
+  type ProductCapabilityMap,
+  type ProductCapabilitySummary,
+} from "./capabilities.js";
 export type { DiagnosticRule } from "./diagnostic-rules.js";
 export {
   type DiagnosticEvidence,

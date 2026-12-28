@@ -7,8 +7,12 @@ import {
   type BlueprintRule,
   type BlueprintTemplateId,
   blueprintToBuildSequence,
+  buildCustomFeatureStory,
+  type CapabilityLayer,
+  type CustomFeatureModuleSpec,
   createStarterBlueprint,
   diffArchitectures,
+  discoverProductCapabilities,
   formatBlueprintAgentBrief,
   formatRefactorBrief,
   type MoveProposal,
@@ -518,6 +522,59 @@ export const mcpTools = [
     },
     annotations: readOnlyAnnotations,
   },
+  {
+    name: "codemap_feature_story",
+    description:
+      "Isolate a complete cross-service Product Feature (e.g. 'Review Agent' spanning Database Schema -> Core Logic -> AI Agent -> Express API -> React UI) and push it live to the user's open CodeMap canvas with a 'Build from scratch' stepper, dashed HTTP/IPC/DB runtime seams, and click-to-zoom Plain-English logic flowcharts.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description:
+            "Product feature name or domain term to auto-cluster across layers (e.g. 'review', 'billing', 'document').",
+        },
+        title: {
+          type: "string",
+          description: "Display title for this Product Feature (e.g. 'Review Agent Architecture').",
+        },
+        summary: {
+          type: "string",
+          description: "Concise plain-English explanation of what this feature accomplishes.",
+        },
+        buildFromScratch: {
+          type: "boolean",
+          description:
+            "Start in step-by-step 'Build from scratch' ground-up mode (Step 1: DB -> Agent -> API -> UI). Default true.",
+        },
+        modules: {
+          type: "array",
+          maxItems: 48,
+          description:
+            "Optional curated list of verified files in this feature with custom plain-English narration per step.",
+          items: {
+            type: "object",
+            properties: {
+              path: { type: "string", description: "Relative file path or canonical module ID." },
+              layer: {
+                type: "string",
+                enum: ["database", "core", "agent", "api", "ui"],
+                description: "Optional explicit vertical-slice layer override.",
+              },
+              narration: {
+                type: "string",
+                description: "Plain-English explanation of this module's role in the feature.",
+              },
+            },
+            required: ["path"],
+            additionalProperties: false,
+          },
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: blueprintWriteAnnotations,
+  },
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -664,7 +721,11 @@ function packageRoot(specifier: string) {
   return specifier.split("/")[0] ?? specifier;
 }
 
-function handleOverview(analysis: Analysis, args: Record<string, unknown>) {
+function handleOverview(
+  analysis: Analysis,
+  args: Record<string, unknown>,
+  sources?: ReadonlyMap<string, string>,
+) {
   const limit = readInteger(args, "limit", 50, 1, 200);
   const { index } = analysis;
   const arch = analysis.intent();
@@ -767,6 +828,21 @@ function handleOverview(analysis: Analysis, args: Record<string, unknown>) {
       };
     }),
     misplacedModules: folderReport.misplaced.slice(0, 30),
+    productCapabilities: discoverProductCapabilities(
+      index,
+      arch,
+      sources ? analyzeRuntimeSeams(index, sources) : undefined,
+    )
+      .slice(0, 20)
+      .map((c) => ({
+        id: c.id,
+        title: c.title,
+        layers: c.layers,
+        moduleCount: c.moduleCount,
+        seamCount: c.seamCount,
+        crossLanguage: c.crossLanguage,
+        summary: c.summary,
+      })),
     platformFeatures: catalog.features.slice(0, limit).map((f) => ({
       title: f.title,
       category: f.category,
@@ -1249,7 +1325,7 @@ export function createMcpHandler(
         let data: unknown;
         switch (name) {
           case "codemap_overview":
-            data = handleOverview(analysis, args);
+            data = handleOverview(analysis, args, sources);
             break;
           case "codemap_search":
             data = handleSearch(analysis, args);
@@ -1648,6 +1724,72 @@ export function createMcpHandler(
               hotspots: report.hotspots.slice(0, limit),
               hiddenCouplings: report.hiddenCouplings.slice(0, limit),
               coChanges: report.coChanges.slice(0, limit),
+            };
+            break;
+          }
+          case "codemap_feature_story": {
+            const query = readOptionalString(args, "query")?.trim();
+            const title = readOptionalString(args, "title")?.trim();
+            const summary = readOptionalString(args, "summary")?.trim();
+            const buildFromScratch =
+              typeof args["buildFromScratch"] === "boolean" ? args["buildFromScratch"] : true;
+            const rawModules = args["modules"];
+            const moduleSpecs: CustomFeatureModuleSpec[] = [];
+            if (Array.isArray(rawModules)) {
+              const validLayers = new Set<CapabilityLayer>([
+                "database",
+                "core",
+                "agent",
+                "api",
+                "ui",
+              ]);
+              for (const item of rawModules) {
+                if (!isRecord(item) || typeof item["path"] !== "string") {
+                  throw new AnalysisInputError("Each modules entry must have a string path.");
+                }
+                const layerRaw = item["layer"];
+                const layer =
+                  typeof layerRaw === "string" && validLayers.has(layerRaw as CapabilityLayer)
+                    ? (layerRaw as CapabilityLayer)
+                    : undefined;
+                const narration =
+                  typeof item["narration"] === "string" ? item["narration"] : undefined;
+                moduleSpecs.push({
+                  path: item["path"],
+                  ...(layer ? { layer } : {}),
+                  ...(narration ? { narration } : {}),
+                });
+              }
+            }
+            if (!query && moduleSpecs.length === 0) {
+              throw new AnalysisInputError(
+                "Provide either a feature query (e.g. 'review') or a curated modules array.",
+              );
+            }
+            const seamReport = analyzeRuntimeSeams(analysis.index, sources ?? new Map());
+            const story = buildCustomFeatureStory(analysis.index, analysis.intent(), seamReport, {
+              ...(query ? { query } : {}),
+              ...(title ? { title } : {}),
+              ...(summary ? { summary } : {}),
+              buildFromScratch,
+              ...(moduleSpecs.length ? { modules: moduleSpecs } : {}),
+            });
+            if (story.modules.length === 0) {
+              throw new AnalysisInputError(
+                `No indexed modules matched feature "${query || title || "selection"}".`,
+              );
+            }
+            const delivery = dispatchCanvasDirective(rootDir, {
+              kind: "feature-story",
+              story,
+            });
+            data = {
+              delivered: delivery.delivered,
+              canvasUrl: delivery.canvasUrl,
+              story,
+              hint: delivery.delivered
+                ? `Isolated "${story.title}" (${story.modules.length} modules across ${story.layers.join(" -> ")}) is now live on ${delivery.canvasUrl} with the Build From Scratch stepper.`
+                : `Feature story "${story.title}" prepared (${story.modules.length} modules). Ask the user to run \`npx codemap-dev\` and the isolated cross-service Feature Canvas will launch automatically.`,
             };
             break;
           }

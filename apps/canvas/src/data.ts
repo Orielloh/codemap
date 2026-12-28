@@ -1,19 +1,24 @@
-import type {
-  ArchitectureBlueprint,
-  ArchitectureDiff,
-  ArchitectureIntent,
-  BlueprintReconciliation,
-  BlueprintTemplateId,
-  BoundaryRule,
-  DetectedFramework,
-  FeatureEvolution,
-  FeatureMap,
-  FunctionTrace,
-  LogicDiagram,
-  PlatformFeature,
-  ProjectIndex,
-  Step,
-  TraceQuery,
+import {
+  type ArchitectureBlueprint,
+  type ArchitectureDiff,
+  type ArchitectureIntent,
+  type BlueprintReconciliation,
+  type BlueprintTemplateId,
+  type BoundaryRule,
+  buildCapabilityMap,
+  buildCustomFeatureStory,
+  type DetectedFramework,
+  discoverProductCapabilities,
+  type FeatureEvolution,
+  type FeatureMap,
+  type FunctionTrace,
+  type LogicDiagram,
+  type PlatformFeature,
+  type ProductCapabilityMap,
+  type ProductCapabilitySummary,
+  type ProjectIndex,
+  type Step,
+  type TraceQuery,
 } from "@codemap/air";
 import {
   demoOpenWorkspace,
@@ -23,6 +28,55 @@ import {
   isStaticDemo,
 } from "./demo-adapter.js";
 import type { Graph } from "./graph.js";
+
+export async function capabilitiesCatalog(
+  model: Graph,
+  signal: AbortSignal,
+): Promise<readonly ProductCapabilitySummary[]> {
+  if (isStaticDemo()) {
+    return discoverProductCapabilities(model.index, model.intent);
+  }
+  const res = await request("capabilities", { revision: model.index.revision }, signal);
+  const parsed: unknown = await res.json();
+  if (!Array.isArray(parsed)) throw new Error("Invalid capabilities payload.");
+  return parsed as readonly ProductCapabilitySummary[];
+}
+
+export async function capabilityMapQuery(
+  model: Graph,
+  params: { readonly id?: string; readonly query?: string },
+  signal: AbortSignal,
+): Promise<ProductCapabilityMap> {
+  if (isStaticDemo()) {
+    if (params.id) {
+      const caps = discoverProductCapabilities(model.index, model.intent);
+      const hit = caps.find((c) => c.id === params.id);
+      if (hit) {
+        return buildCapabilityMap(model.index, model.intent, undefined, {
+          id: hit.id,
+          title: hit.title,
+          summary: hit.summary,
+          source: "discovered",
+          moduleIds: hit.moduleIds,
+          buildFromScratch: true,
+        });
+      }
+    }
+    return buildCustomFeatureStory(model.index, model.intent, undefined, {
+      ...(params.query ? { query: params.query } : {}),
+      buildFromScratch: true,
+    });
+  }
+  const q: Record<string, string> = { revision: model.index.revision };
+  if (params.id) q["id"] = params.id;
+  if (params.query) q["query"] = params.query;
+  const res = await request("capability", q, signal);
+  const parsed: unknown = await res.json();
+  if (!record(parsed) || !Array.isArray(parsed["modules"])) {
+    throw new Error("Invalid capability map payload.");
+  }
+  return parsed as unknown as ProductCapabilityMap;
+}
 
 export function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

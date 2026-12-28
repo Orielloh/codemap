@@ -8,7 +8,10 @@ import {
   AnalysisInputError,
   analyzeRuntimeSeams,
   type BlueprintTemplateId,
+  buildCapabilityMap,
+  buildCustomFeatureStory,
   diffArchitectures,
+  discoverProductCapabilities,
   PolyglotProject,
   reconcileBlueprint,
 } from "@codemap/typescript-analysis";
@@ -87,6 +90,7 @@ export function startCanvas(options: CanvasStartOptions = {}) {
         diagnostics?: string;
         features?: string;
         seams?: string;
+        capabilities?: string;
         gitOverlays?: string;
         diffs: Map<string, string>;
         sources: Map<string, string>;
@@ -449,8 +453,8 @@ export function startCanvas(options: CanvasStartOptions = {}) {
           return send(400, "Expected a valid CanvasDirective JSON object.");
         }
         const rec = payload as Record<string, unknown>;
-        if (rec["kind"] !== "focus" && rec["kind"] !== "tour") {
-          return send(400, "Expected directive kind focus or tour.");
+        if (rec["kind"] !== "focus" && rec["kind"] !== "tour" && rec["kind"] !== "feature-story") {
+          return send(400, "Expected directive kind focus, tour, or feature-story.");
         }
         broadcastDirective(payload as CanvasDirective);
         return send(
@@ -495,6 +499,8 @@ export function startCanvas(options: CanvasStartOptions = {}) {
         path === "/diff-refs" ||
         path === "/diff" ||
         path === "/seams" ||
+        path === "/capabilities" ||
+        path === "/capability" ||
         path === "/git-overlays"
       ) {
         if (!current || current.revision !== url.searchParams.get("revision"))
@@ -576,6 +582,42 @@ export function startCanvas(options: CanvasStartOptions = {}) {
             analyzeRuntimeSeams(current.analysis.index, current.sourceByPath),
           );
           return send(200, current.seams, "application/json");
+        }
+        if (path === "/capabilities") {
+          current.capabilities ??= JSON.stringify(
+            discoverProductCapabilities(
+              current.analysis.index,
+              current.analysis.intent(),
+              analyzeRuntimeSeams(current.analysis.index, current.sourceByPath),
+            ),
+          );
+          return send(200, current.capabilities, "application/json");
+        }
+        if (path === "/capability") {
+          const capId = url.searchParams.get("id") ?? "";
+          const query = url.searchParams.get("query") ?? "";
+          const seamReport = analyzeRuntimeSeams(current.analysis.index, current.sourceByPath);
+          const intent = current.analysis.intent();
+          if (capId) {
+            const caps = discoverProductCapabilities(current.analysis.index, intent, seamReport);
+            const hit = caps.find((c) => c.id === capId);
+            if (!hit) return send(404, "Capability not found.");
+            const map = buildCapabilityMap(current.analysis.index, intent, seamReport, {
+              id: hit.id,
+              title: hit.title,
+              summary: hit.summary,
+              source: "discovered",
+              moduleIds: hit.moduleIds,
+              buildFromScratch: true,
+            });
+            return send(200, JSON.stringify(map), "application/json");
+          }
+          if (!query.trim()) return send(400, "Expected capability id or query.");
+          const map = buildCustomFeatureStory(current.analysis.index, intent, seamReport, {
+            query,
+            buildFromScratch: true,
+          });
+          return send(200, JSON.stringify(map), "application/json");
         }
         if (path === "/git-overlays") {
           current.gitOverlays ??= JSON.stringify(

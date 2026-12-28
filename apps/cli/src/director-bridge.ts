@@ -10,6 +10,7 @@ import {
 import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import type { ProductCapabilityMap } from "@codemap/typescript-analysis";
 
 export type DirectorView =
   "world" | "area" | "folder" | "module" | "logic" | "feature" | "diff" | "blueprint";
@@ -40,6 +41,12 @@ export type CanvasDirective =
       readonly title: string;
       readonly summary?: string;
       readonly steps: readonly DirectorStop[];
+    }
+  | {
+      readonly kind: "feature-story";
+      readonly seq: number;
+      readonly issuedAt: string;
+      readonly story: ProductCapabilityMap;
     };
 
 export interface CanvasSessionRecord {
@@ -185,6 +192,10 @@ export function dispatchCanvasDirective(
         readonly title: string;
         readonly summary?: string;
         readonly steps: readonly DirectorStop[];
+      }
+    | {
+        readonly kind: "feature-story";
+        readonly story: ProductCapabilityMap;
       },
 ): {
   readonly delivered: boolean;
@@ -200,14 +211,21 @@ export function dispatchCanvasDirective(
           issuedAt: new Date().toISOString(),
           stop: payload.stop,
         }
-      : {
-          kind: "tour",
-          seq: directiveSeq,
-          issuedAt: new Date().toISOString(),
-          title: payload.title,
-          ...(payload.summary ? { summary: payload.summary } : {}),
-          steps: payload.steps,
-        };
+      : payload.kind === "tour"
+        ? {
+            kind: "tour",
+            seq: directiveSeq,
+            issuedAt: new Date().toISOString(),
+            title: payload.title,
+            ...(payload.summary ? { summary: payload.summary } : {}),
+            steps: payload.steps,
+          }
+        : {
+            kind: "feature-story",
+            seq: directiveSeq,
+            issuedAt: new Date().toISOString(),
+            story: payload.story,
+          };
 
   const session = findActiveCanvasSession(rootDir);
   const targetRoot = session?.rootDir ?? rootDir;

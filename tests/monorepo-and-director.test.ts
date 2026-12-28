@@ -6,6 +6,7 @@ import {
   analyzePythonProject,
   analyzeRuntimeSeams,
   discoverPlatformFeatures,
+  discoverProductCapabilities,
   moduleId,
   type ProjectIndex,
 } from "@codemap/air";
@@ -575,4 +576,94 @@ test("parseGitChurnAndCoChange detects high-churn hotspots and hidden cross-lang
   assert.equal(report.hiddenCouplings[0]?.fileB, "services/agents/schema.py");
   assert.equal(report.hiddenCouplings[0]?.sharedCommits, 4);
   assert.equal(report.hiddenCouplings[0]?.hasStaticImport, false);
+});
+
+test("discoverProductCapabilities and MCP codemap_feature_story unify React + Express + FastAPI + DB into one ground-up Review Agent feature", () => {
+  const files = new Map<string, string>([
+    [
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          jsx: "preserve",
+          strict: true,
+        },
+        include: ["apps/**/*.ts", "apps/**/*.tsx", "lib/**/*.ts"],
+      }),
+    ],
+    [
+      "lib/db/reviews_schema.ts",
+      'export const reviews = pgTable("reviews", { id: text("id") });\n',
+    ],
+    [
+      "apps/web/src/pages/ReviewPage.tsx",
+      `export async function loadReview(id: string) { return fetch(\`/api/reviews/\${id}\`); }\n`,
+    ],
+    [
+      "apps/api/src/routes/review.ts",
+      'export function register(router: any, db: any) {\n  router.get("/api/reviews/:id", async () => {\n    await db.select().from(reviews);\n    return fetch("http://localhost:8000/agents/review");\n  });\n}\n',
+    ],
+    ["services/agents/requirements.txt", "fastapi\n"],
+    [
+      "services/agents/graphs/review_graph.py",
+      'router = APIRouter(prefix="/agents")\n@router.post("/review")\ndef run_review():\n    sql = "SELECT * FROM reviews"\n    return sql\n',
+    ],
+  ]);
+
+  const analysis = new PolyglotProject("sg").analyze(files);
+  const seamReport = analyzeRuntimeSeams(analysis.index, files);
+  const caps = discoverProductCapabilities(analysis.index, analysis.intent(), seamReport);
+  const reviewCap = caps.find((c) => /review/i.test(c.title));
+  assert.ok(reviewCap, "Review Agent product capability must be discovered");
+  assert.equal(reviewCap.crossLanguage, true);
+  assert.ok(reviewCap.layers.includes("database"));
+  assert.ok(reviewCap.layers.includes("agent"));
+  assert.ok(reviewCap.layers.includes("api"));
+  assert.ok(reviewCap.layers.includes("ui"));
+  assert.ok(reviewCap.seamCount >= 2);
+
+  const handle = createMcpHandler(
+    () => ({ analysis, diagnostics: () => analysis.diagnostics(), sources: files }),
+    { rootDir: process.cwd() },
+  );
+  const raw = handle(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 42,
+      method: "tools/call",
+      params: {
+        name: "codemap_feature_story",
+        arguments: {
+          query: "review",
+          title: "Review Agent — Built From Scratch",
+          buildFromScratch: true,
+        },
+      },
+    }),
+  );
+  assert.ok(raw);
+  const res = JSON.parse(raw) as {
+    result: {
+      structuredContent: {
+        story: {
+          title: string;
+          buildFromScratch: boolean;
+          layers: string[];
+          modules: { path: string; layer: string; buildStep: number }[];
+          edges: { kind: string }[];
+        };
+      };
+    };
+  };
+  const story = res.result.structuredContent.story;
+  assert.equal(story.title, "Review Agent — Built From Scratch");
+  assert.equal(story.buildFromScratch, true);
+  assert.deepEqual(story.layers, ["database", "agent", "api", "ui"]);
+  // Ground-up build order: database (#1) before agent, before api, before ui (#4)!
+  assert.equal(story.modules[0]?.layer, "database");
+  assert.equal(story.modules[story.modules.length - 1]?.layer, "ui");
+  assert.ok(story.edges.some((e) => e.kind === "http"));
+  assert.ok(story.edges.some((e) => e.kind === "database"));
 });

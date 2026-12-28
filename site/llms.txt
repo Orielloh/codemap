@@ -1,6 +1,6 @@
 # CodeMap — Agent & Developer Reference (llms.txt)
 
-> CodeMap (`codemap-dev`) is a local-first, deterministic spatial architecture tool ("Google Maps for code") and 16-tool MCP server for TypeScript, JavaScript, Python, Go, and Rust repositories — with live AI-driven canvas tours, cross-service runtime seams, and Git hotspot overlays.
+> CodeMap (`codemap-dev`) is a local-first, deterministic spatial architecture tool ("Google Maps for code") and 17-tool MCP server for TypeScript, JavaScript, Python, Go, and Rust repositories — with live AI-driven canvas tours, isolated cross-service Product Feature builders, runtime seams, and Git hotspot overlays.
 
 - Live Interactive Demo: https://codemap.codemap-f74.workers.dev/app/
 - Documentation: https://codemap.codemap-f74.workers.dev/docs/
@@ -36,7 +36,7 @@ npx codemap-dev report --svg > architecture.svg
 npx codemap-dev hooks install
 ```
 
-## Connect CodeMap MCP Server (16 Deterministic Tools)
+## Connect CodeMap MCP Server (17 Deterministic Tools)
 
 ### Claude Code
 ```sh
@@ -68,16 +68,17 @@ claude mcp add codemap -- npx -y codemap-dev mcp
 8. `codemap_diff` — Architecture diff against a git ref (`HEAD`, `HEAD~1`, `main`, or commit SHA).
 9. `codemap_plan_move` — Read-only folder refactoring simulator: before/after cohesion, exact import rewrites, and a Markdown brief.
 
-### Live Canvas Director, Runtime Seams & Git Intelligence (4 tools)
-10. `codemap_focus` — Fly the user's open browser canvas directly to any altitude (`world`, `area`, `folder`, `module`, `logic` with Plain-English flowcharts, `feature`, `diff`, `blueprint`) with a live on-canvas narration banner.
-11. `codemap_tour` — Push a complete interactive multi-step guided tour (1–12 stops) onto the user's live browser canvas with `Prev / Next / Auto-Play` and Arrow-key navigation.
-12. `codemap_seams` — Discover non-import runtime boundaries across services & languages: HTTP/API calls matched to Express/FastAPI/Next.js/Go/Rust handlers, Electron IPC channels, Worker spawns, and shared Drizzle/SQLAlchemy DB tables.
-13. `codemap_hotspots` — Analyze local Git commit history for high-churn risk hotspots and hidden co-change coupling (files that repeatedly change together across commits without any direct static import).
+### Live Canvas Director, Product Features, Seams & Git Intelligence (5 tools)
+10. `codemap_feature_story` — Isolate a complete cross-service Product Feature (e.g. "Review Agent" spanning DB → Core → Agent → API → UI) and push it live to the user's open canvas with a step-by-step "Build from scratch" stepper and dashed HTTP/IPC/DB seams.
+11. `codemap_focus` — Fly the user's open browser canvas directly to any altitude (`world`, `area`, `folder`, `module`, `logic` with Plain-English flowcharts, `feature`, `diff`, `blueprint`) with a live on-canvas narration banner.
+12. `codemap_tour` — Push a complete interactive multi-step guided tour (1–12 stops) onto the user's live browser canvas with `Prev / Next / Auto-Play` and Arrow-key navigation.
+13. `codemap_seams` — Discover non-import runtime boundaries across services & languages: HTTP/API calls matched to Express/FastAPI/Next.js/Go/Rust handlers, Electron IPC channels, Worker spawns, and shared Drizzle/SQLAlchemy DB tables.
+14. `codemap_hotspots` — Analyze local Git commit history for high-churn risk hotspots and hidden co-change coupling (files that repeatedly change together across commits without any direct static import).
 
 ### Greenfield & Brownfield Blueprints (3 tools)
-14. `codemap_blueprint_read` — Read `codemap.blueprint.json`, ordered build sequence, and live Planned vs. Partial vs. Implemented reconciliation.
-15. `codemap_blueprint_upsert` — Create or update `codemap.blueprint.json` (layers, planned modules, planned functions, supply links, boundary guardrails) live on the canvas.
-16. `codemap_blueprint_verify` — Verify actual code against `codemap.blueprint.json`: completion %, missing contracts, unplanned drift, guardrail violations, and next recommended module.
+15. `codemap_blueprint_read` — Read `codemap.blueprint.json`, ordered build sequence, and live Planned vs. Partial vs. Implemented reconciliation.
+16. `codemap_blueprint_upsert` — Create or update `codemap.blueprint.json` (layers, planned modules, planned functions, supply links, boundary guardrails) live on the canvas.
+17. `codemap_blueprint_verify` — Verify actual code against `codemap.blueprint.json`: completion %, missing contracts, unplanned drift, guardrail violations, and next recommended module.
 
 ## How an Agent Should Give a Live Guided Tour
 

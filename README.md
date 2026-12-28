@@ -52,7 +52,7 @@ CodeMap starts a local loopback server on `http://127.0.0.1:4173/` (automaticall
 
 ## Connect AI Coding Agents (MCP Server)
 
-CodeMap exposes **16 deterministic MCP tools** over stdio so Claude Code, Cursor, Codex, Windsurf, or Antigravity can query verified architecture facts, cross-service runtime seams, Git hotspots, co-design blueprints live, and **fly your open CodeMap browser canvas in real time for interactive guided tours**.
+CodeMap exposes **17 deterministic MCP tools** over stdio so Claude Code, Cursor, Codex, Windsurf, or Antigravity can query verified architecture facts, cross-service runtime seams, Git hotspots, co-design blueprints live, **isolate & build any cross-service Product Feature from scratch**, and **fly your open CodeMap browser canvas in real time**.
 
 Add to your agent's MCP config:
 
@@ -78,6 +78,7 @@ Add to your agent's MCP config:
 | `codemap_feature_map`      | Left-to-right cumulative Feature Evolution across folders                                      |
 | `codemap_diff`             | Architectural diff against any git ref (`HEAD`, `HEAD~1`, `main`, SHA)                         |
 | `codemap_plan_move`        | Read-only folder refactoring simulator with exact import rewrites & agent brief                |
+| `codemap_feature_story`    | Isolate a cross-service Product Feature (DB → Agent → API → UI) & build it from scratch live   |
 | `codemap_focus`            | Fly the user's open browser canvas live to any altitude (world, module, logic, feature)        |
 | `codemap_tour`             | Push a multi-step interactive guided tour onto the live canvas with Prev/Next/Auto-Play        |
 | `codemap_seams`            | Discover non-import HTTP, Electron IPC, Worker spawn, and shared DB table coupling seams       |

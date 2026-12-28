@@ -1597,7 +1597,23 @@ function executeDirectorStop(stop: DirectorStop) {
   if (spotKey) canvas.spotlight(new Set([spotKey]));
 }
 
-const director = agentDirector({ executeStop: executeDirectorStop });
+const director = agentDirector({
+  executeStop: executeDirectorStop,
+  openFeatureStory(story) {
+    if (!graph) return;
+    build.close();
+    refactor.close();
+    guide.close();
+    changes.close();
+    health.close();
+    investigation.close();
+    panel.close();
+    list = false;
+    worldExpanded = false;
+    depth = { level: "world" };
+    features.openStory(graph, story);
+  },
+});
 
 void update().then(() => {
   if (!isStaticDemo()) director.connect();
