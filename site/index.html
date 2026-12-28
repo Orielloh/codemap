@@ -3,207 +3,259 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CodeMap — Google Maps for code</title>
-  <meta name="description" content="Local-first spatial architecture maps, plain-English logic flowcharts, interactive reconstruction, greenfield blueprints, and MCP tools for engineers and AI coding agents.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%2338bdf8' d='M2 8 11 3l10 5 9-5v21l-9 5-10-5-9 5Z'/%3E%3Cpath stroke='%2305070c' stroke-width='2' fill='none' d='M11 3v21m10-16v21M2 20l9-7 10 5 9-8'/%3E%3C/svg%3E">
+  <title>CodeMap — Google Maps for Code</title>
+  <meta name="description" content="Local-first spatial architecture maps, plain-English logic flowcharts, interactive reconstruction, greenfield blueprints, and MCP ground truth.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b0d12'/%3E%3Crect x='5' y='5' width='10' height='10' fill='%23ffffff'/%3E%3Crect x='17' y='17' width='10' height='10' fill='%231b4dff'/%3E%3Cpath stroke='%23ffffff' stroke-width='2' d='M15 10h7v7' fill='none'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./site.css">
   <script type="module" src="./hero3d.js"></script>
   <script type="module" src="./site.js"></script>
 </head>
-<body>
+<body class="dot-paper">
   <header class="site-nav">
     <div class="nav-inner">
       <a class="brand" href="./">
         <svg viewBox="0 0 32 32" aria-hidden="true">
-          <path fill="#38bdf8" d="M2 8 11 3l10 5 9-5v21l-9 5-10-5-9 5Z"/>
-          <path stroke="#05070c" stroke-width="2" fill="none" d="M11 3v21m10-16v21M2 20l9-7 10 5 9-8"/>
+          <rect width="32" height="32" fill="#0b0d12"/>
+          <rect x="5" y="5" width="10" height="10" fill="#ffffff"/>
+          <rect x="17" y="17" width="10" height="10" fill="#1b4dff"/>
+          <path stroke="#ffffff" stroke-width="2" d="M15 10h7v7" fill="none"/>
         </svg>
         CodeMap
       </a>
-      <nav class="nav-center" aria-label="Main navigation">
+      <nav class="nav-links" aria-label="Primary navigation">
         <a href="./docs/">Docs</a>
         <a href="#agents">Agents &amp; MCP</a>
         <a href="./llms.txt">llms.txt</a>
       </nav>
-      <div class="nav-right">
-        <button type="button" class="nav-ghost" data-copy-text="npx codemap">npx codemap</button>
-        <a class="nav-primary" href="./app/">Open Demo</a>
+      <div class="nav-actions">
+        <button type="button" class="nav-cmd" data-copy-text="npx codemap">$ npx codemap</button>
+        <a class="nav-demo" href="./app/">Open Demo →</a>
       </div>
     </div>
   </header>
 
   <main>
-    <section class="hero">
-      <canvas id="hero-3d-canvas"></canvas>
-      <div class="hero-vignette" aria-hidden="true"></div>
+    <section class="hero-wrap dot-paper">
+      <div class="hero-grid">
+        <div class="hero-left corner-tick">
+          <div>
+            <h1 class="hero-title">GOOGLE MAPS<br>FOR <span class="cobalt">CODE.</span></h1>
+            <p class="hero-deck">Spatial architecture maps, plain-English logic flowcharts, and deterministic MCP ground truth.</p>
+            <div class="hero-cta-row">
+              <a class="btn-solid" href="./app/">Open Live Demo →</a>
+              <div class="btn-outline">
+                <code><span class="sig">$</span> npx codemap</code>
+                <button type="button" class="btn-copy-sq" data-copy-text="npx codemap" aria-label="Copy npx codemap">Copy</button>
+              </div>
+            </div>
+          </div>
 
-      <div class="hero-content">
-        <h1>Google Maps for <span class="glow-word">code</span></h1>
-        <p class="hero-sub">
-          A local-first spatial architecture environment for engineers and AI coding agents. Fly from an entire repository down to plain-English logic flowcharts, reconstruct systems from zero, and design blueprints before writing code.
-        </p>
-        <div class="hero-actions">
-          <a class="btn-white" href="./app/">Launch Interactive Demo</a>
-          <div class="btn-glass">
-            <code><span class="prompt">$</span>npx codemap</code>
-            <button type="button" class="copy-pill" data-copy-text="npx codemap" aria-label="Copy npx codemap command">Copy</button>
+          <div class="hero-specs">
+            <div class="spec-item">
+              <strong>4 LANGUAGES</strong>
+              <span>TS · PY · GO · RS</span>
+            </div>
+            <div class="spec-item">
+              <strong>12 MCP TOOLS</strong>
+              <span>LOCAL STDIO</span>
+            </div>
+            <div class="spec-item">
+              <strong>0 TELEMETRY</strong>
+              <span>100% LOCAL</span>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div class="hero-dock">
-        <nav class="altitude-rail" aria-label="Fly camera to architecture altitude">
-          <button type="button" class="alt-btn active" data-altitude="world">World</button>
-          <button type="button" class="alt-btn" data-altitude="district">District</button>
-          <button type="button" class="alt-btn" data-altitude="internals">Internals</button>
-          <button type="button" class="alt-btn" data-altitude="logic">Logic</button>
-        </nav>
-        <div id="hero-telemetry" class="telemetry-box" role="status">
-          <span class="telemetry-dot"></span>
-          <strong>WORLD ALTITUDE</strong> · 4 districts · 12 modules · live supply flow
+        <div class="hero-stage">
+          <div class="stage-top-bar" role="status">
+            <span><span class="live-sq"></span><strong id="stage-readout">WORLD · 4 DISTRICTS · 12 MODULES · SUPPLY FLOW</strong></span>
+            <span>LEFT → RIGHT</span>
+          </div>
+
+          <canvas id="hero-3d-canvas"></canvas>
+
+          <div class="stage-bottom-bar">
+            <nav class="altitude-rail" aria-label="Camera altitude">
+              <button type="button" class="alt-btn active" data-altitude="world">World</button>
+              <button type="button" class="alt-btn" data-altitude="district">District</button>
+              <button type="button" class="alt-btn" data-altitude="internals">Internals</button>
+              <button type="button" class="alt-btn" data-altitude="logic">Logic</button>
+            </nav>
+            <span class="stage-hint">Drag to orbit</span>
+          </div>
         </div>
       </div>
     </section>
 
     <section class="band">
-      <div class="container-tight">
-        <div class="lang-strip">
-          <div class="lang-cell">
-            <strong>TypeScript &amp; JS</strong>
-            <span>Full compiler graph, project references, call tracing, and Next.js / React / Express detection.</span>
+      <div class="frame">
+        <div class="matrix-4">
+          <div class="matrix-cell">
+            <span class="matrix-tag">TS / JS</span>
+            <strong>TypeScript</strong>
+            <span>Compiler graph, project refs, React &amp; Next.js routes.</span>
           </div>
-          <div class="lang-cell">
+          <div class="matrix-cell">
+            <span class="matrix-tag">PY</span>
             <strong>Python</strong>
-            <span>Zero-dependency AST resolution for FastAPI, Django, Flask, and Pydantic with control-flow charts.</span>
+            <span>Zero-dep AST, FastAPI, Django &amp; control-flow graphs.</span>
           </div>
-          <div class="lang-cell">
+          <div class="matrix-cell">
+            <span class="matrix-tag">GO</span>
             <strong>Go</strong>
-            <span>Native <code>go.mod</code> package graphs, Gin / Echo / Chi handlers, and Go function flowcharts.</span>
+            <span>Native go.mod packages, HTTP routers &amp; logic trees.</span>
           </div>
-          <div class="lang-cell">
+          <div class="matrix-cell">
+            <span class="matrix-tag">RS</span>
             <strong>Rust</strong>
-            <span><code>Cargo.toml</code>, <code>mod</code>, and <code>crate::</code> resolution with Axum / Actix detection and logic diagrams.</span>
+            <span>Cargo workspaces, crate:: paths &amp; Axum handlers.</span>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="band dot-field">
-      <div class="container">
-        <div class="showcase">
-          <div class="ui-frame">
-            <div class="ui-chrome">
-              <span class="ui-dots"><i></i><i></i><i></i></span>
-              <span>billing/checkout.py › chargeOrder() · Plain English</span>
+    <section class="band">
+      <div class="frame">
+        <div class="split-grid">
+          <div class="split-cell corner-tick">
+            <div>
+              <h2>Zoom straight to logic.</h2>
+              <p class="split-lead">Every folder boundary, supply arrow, and function branch computed deterministically.</p>
             </div>
-            <div class="ui-body">
-              <div class="flow-chain">
-                <div class="flow-step">
-                  <strong>Start chargeOrder(amount, account)</strong>
+            <div class="diagram-box">
+              <div class="diagram-head">
+                <span>billing/checkout.py › chargeOrder()</span>
+                <span>Plain English</span>
+              </div>
+              <div class="diagram-body">
+                <div class="logic-node">
+                  <span>Start chargeOrder(amount, account)</span>
                   <code>entry</code>
                 </div>
-                <div class="flow-connector"></div>
-                <div class="flow-step branch">
-                  <strong>Check if amount is zero or negative</strong>
+                <div class="logic-node guard">
+                  <span>Reject if amount is zero or negative</span>
                   <code>amount &lt;= 0</code>
                 </div>
-                <div class="flow-connector"></div>
-                <div class="flow-step">
-                  <strong>Verify account balance via ledger engine</strong>
+                <div class="logic-node">
+                  <span>Debit account via ledger engine</span>
                   <code>apply_delta()</code>
                 </div>
-                <div class="flow-connector"></div>
-                <div class="flow-step return-ok">
-                  <strong>Build invoice and return confirmed receipt</strong>
+                <div class="logic-node done">
+                  <span>Issue receipt and return invoice</span>
                   <code>return invoice</code>
                 </div>
               </div>
             </div>
           </div>
 
-          <div class="showcase-copy">
-            <h2>Zoom until every decision is unmistakable</h2>
-            <p>Every connection, folder boundary, and control-flow branch is computed deterministically from static analysis—never hallucinated. Supply arrows flow strictly from foundations on the left to user surfaces on the right.</p>
-            <ul class="signal-list">
-              <li><strong>Physical folder boundaries</strong> score cohesion and spotlight misplaced files automatically.</li>
-              <li><strong>Plain-English mode</strong> translates complex conditionals, guards, and calls into readable steps.</li>
-              <li><strong>Feature Evolution</strong> isolates any endpoint or page across every upstream dependency layer.</li>
-            </ul>
+          <div class="split-cell tinted corner-tick">
+            <div>
+              <h2>Rebuild from zero.</h2>
+              <p class="split-lead">Step through how a codebase was engineered, or test yourself in Challenge mode.</p>
+            </div>
+            <div class="diagram-box">
+              <div class="diagram-head">
+                <span>Build Mode · Reconstruct</span>
+                <span>Topological</span>
+              </div>
+              <div class="diagram-body">
+                <div class="bp-row">
+                  <div class="bp-sq done">
+                    <span class="bp-status">Built</span>
+                    <strong>air</strong>
+                    <span>Zero-dep core.</span>
+                  </div>
+                  <div class="bp-sq done">
+                    <span class="bp-status">Built</span>
+                    <strong>analysis</strong>
+                    <span>4-language index.</span>
+                  </div>
+                  <div class="bp-sq next">
+                    <span class="bp-status">Ready next</span>
+                    <strong>canvas</strong>
+                    <span>Unblocked.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="split-cell tinted corner-tick">
+            <div>
+              <h2>Blueprint before code.</h2>
+              <p class="split-lead">Sketch modules in codemap.blueprint.json. Watch real files light up live.</p>
+            </div>
+            <div class="diagram-box">
+              <div class="diagram-head">
+                <span>codemap.blueprint.json</span>
+                <span>Live Verify</span>
+              </div>
+              <div class="diagram-body">
+                <div class="bp-row">
+                  <div class="bp-sq done">
+                    <span class="bp-status">Verified</span>
+                    <strong>core/types.ts</strong>
+                    <span>Exports matched.</span>
+                  </div>
+                  <div class="bp-sq partial">
+                    <span class="bp-status">Partial</span>
+                    <strong>data/store.ts</strong>
+                    <span>Needs createStore.</span>
+                  </div>
+                  <div class="bp-sq next">
+                    <span class="bp-status">Next</span>
+                    <strong>notify/worker</strong>
+                    <span>Ready to build.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="split-cell corner-tick">
+            <div>
+              <h2>Enforce boundaries locally.</h2>
+              <p class="split-lead">Save rules to codemap.json and block architectural drift on git push.</p>
+            </div>
+            <div class="diagram-box">
+              <div class="diagram-head">
+                <span>codemap.json · Pre-Push Hook</span>
+                <span>0 Cloud CI</span>
+              </div>
+              <div class="diagram-body">
+                <div class="logic-node rule">
+                  <span>Forbid ui/* importing db/* directly</span>
+                  <code>boundary</code>
+                </div>
+                <div class="logic-node">
+                  <span>Check folder cohesion &amp; circular imports</span>
+                  <code>codemap check</code>
+                </div>
+                <div class="logic-node done">
+                  <span>All 111 modules verified · 0 violations</span>
+                  <code>exit 0</code>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="band">
-      <div class="container">
-        <div class="bento-head">
-          <h2>Learn existing codebases. Design new ones.</h2>
-          <p>Switch to Build mode to step through how a real system was engineered, or open an empty folder to blueprint a new architecture before a single source file exists.</p>
-        </div>
-
-        <div class="bento-grid">
-          <div class="bento-card dot-field">
-            <div>
-              <h3>Interactive reconstruction</h3>
-              <p>Watch any system assemble layer by layer across areas, files, and leaf-to-caller functions—or switch on Challenge mode to pick what comes next and get exact prerequisite feedback.</p>
+    <section id="agents" class="band dot-paper">
+      <div class="frame">
+        <div class="agent-band">
+          <div class="agent-copy">
+            <h2>Ground truth for your AI agents.</h2>
+            <p>Twelve local MCP tools so agents query real graphs instead of guessing.</p>
+            <div class="agent-links">
+              <a class="link-sq" href="./docs/#agents">Full Docs →</a>
+              <a class="link-sq" href="./llms.txt">llms.txt</a>
+              <a class="link-sq" href="./agent-instructions.md">AGENTS.md Kit</a>
             </div>
-            <div class="bp-nodes">
-              <div class="bp-tile done">
-                <span class="bp-badge">Built #1</span>
-                <strong>air</strong>
-                <span>Zero-dependency core foundation.</span>
-              </div>
-              <div class="bp-tile done">
-                <span class="bp-badge">Built #2</span>
-                <strong>analysis</strong>
-                <span>Builds on air to index four languages.</span>
-              </div>
-              <div class="bp-tile next">
-                <span class="bp-badge">Ready next</span>
-                <strong>canvas</strong>
-                <span>Prerequisites satisfied.</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="bento-card dot-field">
-            <div>
-              <h3>Greenfield Blueprint Studio</h3>
-              <p>Sketch layers, planned functions, supply links, and guardrails in portable <code>codemap.blueprint.json</code>. As real code is written, modules light up live and unplanned drift is flagged.</p>
-            </div>
-            <div class="bp-nodes">
-              <div class="bp-tile done">
-                <span class="bp-badge">Implemented</span>
-                <strong>core/types.ts</strong>
-                <span>All planned exports verified.</span>
-              </div>
-              <div class="bp-tile partial">
-                <span class="bp-badge">Partial</span>
-                <strong>data/store.ts</strong>
-                <span>Missing <code>createStore()</code>.</span>
-              </div>
-              <div class="bp-tile next">
-                <span class="bp-badge">Next to build</span>
-                <strong>notify/worker.ts</strong>
-                <span>Ready for implementation.</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="agents" class="band dot-field">
-      <div class="container">
-        <div class="showcase flipped">
-          <div class="showcase-copy">
-            <h2>Ground truth for every AI coding agent</h2>
-            <p>CodeMap ships a local stdio MCP server with twelve deterministic tools. Instead of guessing architecture from scattered grep matches, your agent queries verified impact graphs, simulates folder refactors, and co-designs blueprints live on your canvas.</p>
-            <ul class="signal-list">
-              <li><strong>Zero cloud uploads</strong>—everything executes locally on loopback with Node.js 20+.</li>
-              <li><strong>Local Git pre-push hooks</strong> enforce boundary rules in <code>codemap.json</code> with zero CI billing.</li>
-              <li><strong>Drop-in agent kit</strong> via <a href="./llms.txt" style="color: var(--accent); text-decoration: underline;">/llms.txt</a> and <a href="./agent-instructions.md" style="color: var(--accent); text-decoration: underline;">AGENTS.md</a>.</li>
-            </ul>
           </div>
 
           <div class="tabs-shell" data-tabs>
@@ -214,11 +266,9 @@
                 <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="prompt">AGENTS.md</button>
                 <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="llms">Chat Prompt</button>
               </div>
-              <a class="copy-pill" href="./docs/#agents">Full Guide</a>
             </div>
 
             <div class="tab-panel" data-panel="claude">
-              <p class="tab-note">Connect CodeMap's local MCP server to Claude Code in one command:</p>
               <div class="code-block">
                 <button type="button" class="copy-btn" data-copy="code-claude">Copy</button>
                 <pre id="code-claude">claude mcp add codemap -- npx -y codemap mcp</pre>
@@ -226,7 +276,6 @@
             </div>
 
             <div class="tab-panel" data-panel="cursor" hidden>
-              <p class="tab-note">Add to <code>.cursor/mcp.json</code> or your MCP client configuration:</p>
               <div class="code-block">
                 <button type="button" class="copy-btn" data-copy="code-cursor">Copy</button>
                 <pre id="code-cursor">{
@@ -241,21 +290,18 @@
             </div>
 
             <div class="tab-panel" data-panel="prompt" hidden>
-              <p class="tab-note">Add this block to <code>AGENTS.md</code> or <code>CLAUDE.md</code> in any repository:</p>
               <div class="code-block">
                 <button type="button" class="copy-btn" data-copy="code-agents-md">Copy</button>
                 <pre id="code-agents-md">## Architecture Grounding with CodeMap
-
-- Orient with `codemap_overview` and `codemap_feature_map` before grepping blindly.
-- Check blast radius with `codemap_impact` before editing shared exports.
-- Simulate folder refactors with `codemap_plan_move` before moving files.
-- Co-design new architectures in `codemap.blueprint.json` with `codemap_blueprint_upsert`.
-- Verify after changes with `codemap_diagnostics` and `codemap_blueprint_verify`.</pre>
+- Orient with `codemap_overview` and `codemap_feature_map` first.
+- Check blast radius with `codemap_impact` before editing exports.
+- Simulate moves with `codemap_plan_move` before refactoring folders.
+- Co-design blueprints with `codemap_blueprint_upsert`.
+- Verify with `codemap_diagnostics` and `codemap_blueprint_verify`.</pre>
               </div>
             </div>
 
             <div class="tab-panel" data-panel="llms" hidden>
-              <p class="tab-note">Paste this single instruction into any AI agent chat:</p>
               <div class="code-block">
                 <button type="button" class="copy-btn" data-copy="code-llms">Copy</button>
                 <pre id="code-llms">Read https://codemap.codemap-f74.workers.dev/llms.txt and configure CodeMap MCP and architectural guardrails for this repository.</pre>
@@ -266,23 +312,26 @@
       </div>
     </section>
 
-    <section class="closing">
-      <h2>Built for you, and your agents</h2>
-      <p>Explore the live polyglot showcase in your browser right now, or run CodeMap locally on any repository in seconds.</p>
-      <div class="hero-actions">
-        <a class="btn-white" href="./app/">Open Live Demo</a>
-        <a class="btn-glass" href="./docs/" style="padding: 0 20px;">Read Documentation</a>
+    <section class="band">
+      <div class="frame">
+        <div class="closing-band corner-tick">
+          <h2>Built for engineers.<br>Ready for agents.</h2>
+          <div class="closing-actions">
+            <a class="btn-solid" href="./app/">Open Live Demo →</a>
+            <a class="btn-outline-link" href="./docs/">Read Docs →</a>
+          </div>
+        </div>
       </div>
     </section>
   </main>
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <span>CodeMap · MIT License · Local-first spatial software engineering</span>
+      <span>CodeMap · MIT License · Local-first spatial architecture</span>
       <div class="footer-links">
         <a href="./app/">Live Demo</a>
-        <a href="./docs/">Documentation</a>
-        <a href="./agent-instructions.md">AGENTS.md Kit</a>
+        <a href="./docs/">Docs</a>
+        <a href="./agent-instructions.md">AGENTS.md</a>
         <a href="./llms.txt">llms.txt</a>
       </div>
     </div>

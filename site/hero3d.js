@@ -1,9 +1,10 @@
-// Full-Bleed 3D Cartographic Code Atlas powered by Three.js
-// Physically demonstrates CodeMap's 4-altitude zoom: World -> District -> Internals -> Logic
+// Swiss Architectural Scale Model (White Maquette + Cobalt Conduit) in Three.js
+// Crisp light-mode geometry: archival porcelain volumes, obsidian ink wireframes,
+// orthogonal/arc cobalt supply beams, and live 4-altitude camera flight.
 import * as THREE from "./vendor/three.module.min.js";
 
 const canvas = document.getElementById("hero-3d-canvas");
-const telemetryEl = document.getElementById("hero-telemetry");
+const readEl = document.getElementById("stage-readout");
 const altButtons = [...document.querySelectorAll("[data-altitude]")];
 
 if (canvas) {
@@ -17,302 +18,262 @@ if (canvas) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x05070c, 0.032);
+  const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 120);
+  camera.position.set(11.8, 10.8, 15.8);
 
-  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 140);
-  camera.position.set(0, 8.6, 15.2);
+  // Clean architectural studio daylight (soft warm-white key + cool cobalt fill)
+  scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+  const sun = new THREE.DirectionalLight(0xfffdf8, 1.25);
+  sun.position.set(12, 18, 9);
+  scene.add(sun);
 
-  // Subtle architectural lighting
-  scene.add(new THREE.AmbientLight(0x94a3b8, 0.8));
-  const keyLight = new THREE.DirectionalLight(0x38bdf8, 1.9);
-  keyLight.position.set(8, 16, 10);
-  scene.add(keyLight);
-
-  const backLight = new THREE.DirectionalLight(0x10b981, 1.1);
-  backLight.position.set(-10, 9, -8);
-  scene.add(backLight);
+  const fill = new THREE.DirectionalLight(0xdbeafe, 0.75);
+  fill.position.set(-10, 8, -8);
+  scene.add(fill);
 
   const world = new THREE.Group();
-  world.position.y = -2.05;
+  world.position.y = -0.35;
   scene.add(world);
 
-  // 1. Cartographic Dot-Matrix Terrain Plane (echoes the dotted blueprint ground)
-  const dotPositions = [];
-  const gridExtent = 18;
-  const step = 0.85;
-  for (let x = -gridExtent; x <= gridExtent; x += step) {
-    for (let z = -gridExtent; z <= gridExtent; z += step) {
-      const dist = Math.hypot(x, z);
-      if (dist > 17.5) continue;
-      dotPositions.push(x, 0, z);
-    }
-  }
-  const terrainGeo = new THREE.BufferGeometry();
-  terrainGeo.setAttribute("position", new THREE.Float32BufferAttribute(dotPositions, 3));
-  const terrainMat = new THREE.PointsMaterial({
-    color: 0x3b82f6,
-    size: 0.065,
-    transparent: true,
-    opacity: 0.34,
+  // 1. Crisp Architectural Drafting Plinth & Coordinate Grid
+  const plinthGeo = new THREE.BoxGeometry(14.8, 0.16, 10.6);
+  const plinthMat = new THREE.MeshStandardMaterial({
+    color: 0xf4f3ee,
+    roughness: 0.92,
+    metalness: 0.0,
   });
-  world.add(new THREE.Points(terrainGeo, terrainMat));
+  const plinth = new THREE.Mesh(plinthGeo, plinthMat);
+  plinth.position.y = -0.09;
+  world.add(plinth);
+  world.add(
+    new THREE.LineSegments(
+      new THREE.EdgesGeometry(plinthGeo),
+      new THREE.LineBasicMaterial({ color: 0x0b0d12, transparent: true, opacity: 0.5 }),
+    ),
+  );
 
-  // Subtle concentric radar coordinate rings on terrain
-  for (const radius of [4.2, 8.4, 12.8]) {
-    const ringGeo = new THREE.RingGeometry(radius - 0.014, radius + 0.014, 96);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: radius === 4.2 ? 0.14 : 0.07,
-      side: THREE.DoubleSide,
-    });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.01;
-    world.add(ring);
-  }
+  // Precision drafting grid lines etched on the plinth
+  const grid = new THREE.GridHelper(14, 14, 0xb8b4a8, 0xd9d6cc);
+  grid.position.y = 0.005;
+  grid.scale.z = 10 / 14;
+  world.add(grid);
 
-  // 2. Four Architectural Folder Districts (Foundation -> Engine -> Services -> Surface)
+  // 2. Four Geometric Architectural Districts (Foundation -> Engine -> Services -> Surface)
   const districts = [
     {
       id: "core",
-      center: [-6.4, 0, 0.8],
-      w: 3.4,
-      d: 4.8,
-      color: 0x38bdf8,
-      towers: [
-        [-7.1, 1.35, -0.5, 0.85, 0x38bdf8],
-        [-5.7, 1.9, 0.3, 1.0, 0x38bdf8],
-        [-6.6, 0.95, 1.9, 0.72, 0x60a5fa],
+      cx: -4.8,
+      cz: 0.5,
+      w: 2.8,
+      d: 5.4,
+      accent: 0x1b4dff,
+      blocks: [
+        [-5.3, 1.25, -1.1, 0.95, 0.95, 0x1b4dff],
+        [-4.2, 1.95, 0.4, 1.05, 1.05, 0x1b4dff],
+        [-5.1, 0.85, 2.0, 0.85, 0.85, 0x0b0d12],
       ],
     },
     {
       id: "services",
-      center: [-1.7, 0, -0.6],
-      w: 4.2,
-      d: 5.4,
-      color: 0x3b82f6,
-      towers: [
-        [-2.7, 1.5, -2.0, 0.88, 0x3b82f6],
-        [-1.1, 2.35, -0.5, 1.08, 0x38bdf8],
-        [-2.4, 1.2, 0.9, 0.8, 0x3b82f6],
-        [-0.5, 1.65, 1.1, 0.82, 0x10b981],
+      cx: -1.1,
+      cz: -0.3,
+      w: 3.4,
+      d: 6.2,
+      accent: 0x0b0d12,
+      blocks: [
+        [-2.0, 1.5, -1.9, 1.0, 1.0, 0x1b4dff],
+        [-0.4, 2.55, -0.3, 1.2, 1.2, 0x1b4dff],
+        [-1.8, 1.15, 1.4, 0.92, 0.92, 0x0b0d12],
+        [-0.2, 1.75, 1.7, 0.95, 0.95, 0x0a7f53],
       ],
     },
     {
       id: "api",
-      center: [3.1, 0, 0.5],
-      w: 3.6,
-      d: 4.8,
-      color: 0x60a5fa,
-      towers: [
-        [2.5, 1.55, -0.8, 0.88, 0x60a5fa],
-        [3.8, 2.05, 0.7, 0.96, 0x38bdf8],
-        [2.4, 1.05, 1.8, 0.78, 0xf59e0b],
+      cx: 2.7,
+      cz: 0.4,
+      w: 2.9,
+      d: 5.2,
+      accent: 0xc96a00,
+      blocks: [
+        [2.2, 1.55, -1.0, 0.95, 0.95, 0x1b4dff],
+        [3.3, 2.1, 0.8, 1.05, 1.05, 0x0a7f53],
+        [2.1, 1.0, 2.1, 0.88, 0.88, 0xc96a00],
       ],
     },
     {
       id: "surface",
-      center: [7.2, 0, -0.4],
-      w: 3.2,
-      d: 4.2,
-      color: 0x10b981,
-      towers: [
-        [6.8, 1.8, -1.2, 0.88, 0x10b981],
-        [7.5, 2.65, 0.4, 1.06, 0x10b981],
+      cx: 5.6,
+      cz: -0.4,
+      w: 2.3,
+      d: 4.4,
+      accent: 0x0a7f53,
+      blocks: [
+        [5.4, 1.85, -1.3, 0.95, 0.95, 0x0a7f53],
+        [5.8, 2.85, 0.5, 1.15, 1.15, 0x0a7f53],
       ],
     },
   ];
 
-  const towerMeshes = [];
-  const districtFrames = [];
+  const blocks = [];
+  const frames = [];
 
   for (const d of districts) {
-    // Glowing district boundary perimeter frame on the ground
     const hw = d.w / 2;
     const hd = d.d / 2;
-    const cx = d.center[0];
-    const cz = d.center[2];
-    const pts = [
-      new THREE.Vector3(cx - hw, 0.03, cz - hd),
-      new THREE.Vector3(cx + hw, 0.03, cz - hd),
-      new THREE.Vector3(cx + hw, 0.03, cz + hd),
-      new THREE.Vector3(cx - hw, 0.03, cz + hd),
-      new THREE.Vector3(cx - hw, 0.03, cz - hd),
+    const perimeter = [
+      new THREE.Vector3(d.cx - hw, 0.02, d.cz - hd),
+      new THREE.Vector3(d.cx + hw, 0.02, d.cz - hd),
+      new THREE.Vector3(d.cx + hw, 0.02, d.cz + hd),
+      new THREE.Vector3(d.cx - hw, 0.02, d.cz + hd),
+      new THREE.Vector3(d.cx - hw, 0.02, d.cz - hd),
     ];
-    const borderGeo = new THREE.BufferGeometry().setFromPoints(pts);
-    const borderMat = new THREE.LineBasicMaterial({
-      color: d.color,
+    const frameMat = new THREE.LineBasicMaterial({
+      color: 0x0b0d12,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.72,
     });
-    const border = new THREE.Line(borderGeo, borderMat);
-    world.add(border);
+    world.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(perimeter), frameMat));
 
-    // Subtle translucent district ground pad
-    const padGeo = new THREE.PlaneGeometry(d.w, d.d);
     const padMat = new THREE.MeshBasicMaterial({
-      color: d.color,
+      color: d.accent,
       transparent: true,
-      opacity: 0.045,
+      opacity: 0.055,
       side: THREE.DoubleSide,
     });
-    const pad = new THREE.Mesh(padGeo, padMat);
+    const pad = new THREE.Mesh(new THREE.PlaneGeometry(d.w, d.d), padMat);
     pad.rotation.x = -Math.PI / 2;
-    pad.position.set(cx, 0.015, cz);
+    pad.position.set(d.cx, 0.012, d.cz);
     world.add(pad);
-    districtFrames.push({ id: d.id, borderMat, padMat });
+    frames.push({ id: d.id, frameMat, padMat });
 
-    // Architectural module pillars inside each district
-    for (const [tx, th, tz, footprint, col] of d.towers) {
-      const group = new THREE.Group();
-      group.position.set(tx, 0, tz);
+    for (const [bx, bh, bz, bw, bd, accentCol] of d.blocks) {
+      const grp = new THREE.Group();
+      grp.position.set(bx, 0, bz);
 
-      const boxGeo = new THREE.BoxGeometry(footprint, th, footprint);
-      const boxMat = new THREE.MeshPhysicalMaterial({
-        color: 0x0c1527,
-        emissive: col,
-        emissiveIntensity: 0.14,
-        roughness: 0.28,
-        metalness: 0.3,
-        transparent: true,
-        opacity: 0.92,
+      // Matte archival porcelain architectural prism
+      const bodyGeo = new THREE.BoxGeometry(bw, bh, bd);
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.65,
+        metalness: 0.02,
       });
-      const mesh = new THREE.Mesh(boxGeo, boxMat);
-      mesh.position.y = th / 2;
-      group.add(mesh);
+      const mesh = new THREE.Mesh(bodyGeo, bodyMat);
+      mesh.position.y = bh / 2;
+      grp.add(mesh);
 
-      // Luminous wireframe edges on every architectural block
-      const edgeGeo = new THREE.EdgesGeometry(boxGeo);
+      // Crisp obsidian ink blueprint edges
       const edgeMat = new THREE.LineBasicMaterial({
-        color: col,
+        color: 0x0b0d12,
         transparent: true,
-        opacity: 0.62,
+        opacity: 0.85,
       });
-      const wire = new THREE.LineSegments(edgeGeo, edgeMat);
-      wire.position.y = th / 2;
-      group.add(wire);
+      const wire = new THREE.LineSegments(new THREE.EdgesGeometry(bodyGeo), edgeMat);
+      wire.position.y = bh / 2;
+      grp.add(wire);
 
-      // Crisp illuminated roof cap
-      const capGeo = new THREE.PlaneGeometry(footprint * 0.86, footprint * 0.86);
-      const capMat = new THREE.MeshBasicMaterial({
-        color: col,
-        transparent: true,
-        opacity: 0.34,
-        side: THREE.DoubleSide,
-      });
+      // Geometric solid accent roof plate
+      const capGeo = new THREE.BoxGeometry(bw * 0.88, 0.08, bd * 0.88);
+      const capMat = new THREE.MeshBasicMaterial({ color: accentCol });
       const cap = new THREE.Mesh(capGeo, capMat);
-      cap.rotation.x = -Math.PI / 2;
-      cap.position.y = th + 0.015;
-      group.add(cap);
+      cap.position.y = bh + 0.04;
+      grp.add(cap);
 
-      world.add(group);
-      towerMeshes.push({ district: d.id, group, boxMat, edgeMat, baseH: th, phase: tx * 0.5 + tz });
+      world.add(grp);
+      blocks.push({ district: d.id, grp, bodyMat, edgeMat, baseH: bh, phase: bx + bz });
     }
   }
 
-  // 3. Sweeping 3D Supply-Flow Arcs + Traveling Energy Pulses (Foundation -> Surface)
-  const arcSpecs = [
-    { from: [-5.7, 1.9, 0.3], to: [-2.7, 1.5, -2.0], color: 0x38bdf8 },
-    { from: [-5.7, 1.9, 0.3], to: [-1.1, 2.35, -0.5], color: 0x38bdf8 },
-    { from: [-6.6, 0.95, 1.9], to: [-2.4, 1.2, 0.9], color: 0x60a5fa },
-    { from: [-7.1, 1.35, -0.5], to: [-1.1, 2.35, -0.5], color: 0x38bdf8 },
-    { from: [-1.1, 2.35, -0.5], to: [2.5, 1.55, -0.8], color: 0x3b82f6 },
-    { from: [-1.1, 2.35, -0.5], to: [3.8, 2.05, 0.7], color: 0x38bdf8 },
-    { from: [-0.5, 1.65, 1.1], to: [3.8, 2.05, 0.7], color: 0x10b981 },
-    { from: [-2.4, 1.2, 0.9], to: [2.4, 1.05, 1.8], color: 0xf59e0b },
-    { from: [2.5, 1.55, -0.8], to: [6.8, 1.8, -1.2], color: 0x10b981 },
-    { from: [3.8, 2.05, 0.7], to: [7.5, 2.65, 0.4], color: 0x10b981 },
-    { from: [-5.7, 1.9, 0.3], to: [7.5, 2.65, 0.4], color: 0x38bdf8 },
+  // 3. Precision Supply Conduits + Sharp Cubic Data Packets (Foundation -> Surface)
+  const conduitSpecs = [
+    { from: [-4.2, 2.0, 0.4], to: [-2.0, 1.55, -1.9], col: 0x1b4dff },
+    { from: [-4.2, 2.0, 0.4], to: [-0.4, 2.6, -0.3], col: 0x1b4dff },
+    { from: [-5.3, 1.3, -1.1], to: [-0.4, 2.6, -0.3], col: 0x1b4dff },
+    { from: [-5.1, 0.9, 2.0], to: [-1.8, 1.2, 1.4], col: 0x0b0d12 },
+    { from: [-0.4, 2.6, -0.3], to: [2.2, 1.6, -1.0], col: 0x1b4dff },
+    { from: [-0.4, 2.6, -0.3], to: [3.3, 2.15, 0.8], col: 0x1b4dff },
+    { from: [-0.2, 1.8, 1.7], to: [3.3, 2.15, 0.8], col: 0x0a7f53 },
+    { from: [-1.8, 1.2, 1.4], to: [2.1, 1.05, 2.1], col: 0xc96a00 },
+    { from: [2.2, 1.6, -1.0], to: [5.4, 1.9, -1.3], col: 0x0a7f53 },
+    { from: [3.3, 2.15, 0.8], to: [5.8, 2.9, 0.5], col: 0x0a7f53 },
   ];
 
-  const arcs = [];
-  const pulseGeo = new THREE.SphereGeometry(0.085, 12, 12);
+  const conduits = [];
+  const packetGeo = new THREE.BoxGeometry(0.14, 0.14, 0.14);
 
-  for (let i = 0; i < arcSpecs.length; i++) {
-    const spec = arcSpecs[i];
-    const start = new THREE.Vector3(spec.from[0], spec.from[1] + 0.06, spec.from[2]);
-    const end = new THREE.Vector3(spec.to[0], spec.to[1] + 0.06, spec.to[2]);
-    const dist = start.distanceTo(end);
-    const mid = start.clone().lerp(end, 0.5);
-    mid.y = Math.max(start.y, end.y) + Math.min(2.6, 0.7 + dist * 0.16);
+  for (let i = 0; i < conduitSpecs.length; i++) {
+    const s = conduitSpecs[i];
+    const p0 = new THREE.Vector3(s.from[0], s.from[1], s.from[2]);
+    const p2 = new THREE.Vector3(s.to[0], s.to[1], s.to[2]);
+    const dist = p0.distanceTo(p2);
+    const p1 = p0.clone().lerp(p2, 0.5);
+    p1.y = Math.max(p0.y, p2.y) + 0.65 + dist * 0.14;
 
-    const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
-    const lineGeo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(44));
-    const lineMat = new THREE.LineBasicMaterial({
-      color: spec.color,
+    const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
+    const tubeGeo = new THREE.TubeGeometry(curve, 36, 0.022, 4, false);
+    const tubeMat = new THREE.MeshBasicMaterial({
+      color: s.col,
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.78,
     });
-    world.add(new THREE.Line(lineGeo, lineMat));
+    world.add(new THREE.Mesh(tubeGeo, tubeMat));
 
-    const pulseMat = new THREE.MeshBasicMaterial({ color: spec.color });
-    const pulse = new THREE.Mesh(pulseGeo, pulseMat);
-    world.add(pulse);
+    const packet = new THREE.Mesh(packetGeo, new THREE.MeshBasicMaterial({ color: 0x0b0d12 }));
+    world.add(packet);
 
-    arcs.push({
+    conduits.push({
       curve,
-      lineMat,
-      pulse,
-      offset: (i * 0.17) % 1,
-      speed: 0.2 + (i % 3) * 0.05,
+      packet,
+      offset: (i * 0.19) % 1,
+      speed: 0.22 + (i % 3) * 0.04,
     });
   }
 
-  // 4. Street-level Logic Circuit Motif (lights up when zooming to Internals / Logic altitude)
+  // 4. Overhead Geometric Logic Diamond (visible when flying to Logic / Internals)
   const logicGroup = new THREE.Group();
-  logicGroup.position.set(-1.1, 2.55, -0.5);
-  const diamondPts = [
-    new THREE.Vector3(0, 0, -0.45),
-    new THREE.Vector3(0.45, 0, 0),
-    new THREE.Vector3(0, 0, 0.45),
-    new THREE.Vector3(-0.45, 0, 0),
-    new THREE.Vector3(0, 0, -0.45),
+  logicGroup.position.set(-0.4, 2.85, -0.3);
+  const dPts = [
+    new THREE.Vector3(0, 0, -0.5),
+    new THREE.Vector3(0.5, 0, 0),
+    new THREE.Vector3(0, 0, 0.5),
+    new THREE.Vector3(-0.5, 0, 0),
+    new THREE.Vector3(0, 0, -0.5),
   ];
-  const diamondMat = new THREE.LineBasicMaterial({
-    color: 0xf59e0b,
-    transparent: true,
-    opacity: 0,
-  });
-  logicGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(diamondPts), diamondMat));
-  const branchPts = [
-    new THREE.Vector3(0.45, 0, 0),
-    new THREE.Vector3(1.15, 0, 0),
-    new THREE.Vector3(1.15, 0, 0.5),
-  ];
-  const branchMat = new THREE.LineBasicMaterial({
-    color: 0x10b981,
-    transparent: true,
-    opacity: 0,
-  });
-  logicGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(branchPts), branchMat));
+  const dMat = new THREE.LineBasicMaterial({ color: 0xc96a00, transparent: true, opacity: 0 });
+  logicGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(dPts), dMat));
+  const bMat = new THREE.LineBasicMaterial({ color: 0x0a7f53, transparent: true, opacity: 0 });
+  logicGroup.add(
+    new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0.5, 0, 0),
+        new THREE.Vector3(1.25, 0, 0),
+        new THREE.Vector3(1.25, 0, 0.55),
+      ]),
+      bMat,
+    ),
+  );
   world.add(logicGroup);
 
   // 5. Four-Altitude Interactive Camera Presets
   const presets = {
     world: {
-      cam: new THREE.Vector3(0, 8.6, 15.2),
-      look: new THREE.Vector3(0, -0.4, 0),
-      label: "WORLD ALTITUDE",
-      detail: "4 districts · 12 modules · live supply flow",
+      cam: new THREE.Vector3(11.8, 10.8, 15.8),
+      look: new THREE.Vector3(0.3, 0.55, 0.1),
+      readout: "WORLD · 4 DISTRICTS · 12 MODULES · SUPPLY FLOW",
     },
     district: {
-      cam: new THREE.Vector3(-2.6, 5.4, 7.6),
-      look: new THREE.Vector3(-1.7, 0.2, -0.4),
-      label: "FOLDER DISTRICT",
-      detail: "services/ · cohesion 94% · 4 modules",
+      cam: new THREE.Vector3(3.2, 6.4, 6.8),
+      look: new THREE.Vector3(-1.1, 0.9, -0.2),
+      readout: "DISTRICT · SERVICES/ · 94% COHESION · 4 MODULES",
     },
     internals: {
-      cam: new THREE.Vector3(1.8, 4.1, 5.2),
-      look: new THREE.Vector3(-1.0, 1.2, -0.4),
-      label: "FILE INTERNALS",
-      detail: "billing/checkout.py · 6 symbols · 4 supply arcs",
+      cam: new THREE.Vector3(2.4, 4.4, 4.1),
+      look: new THREE.Vector3(-0.4, 1.8, -0.2),
+      readout: "INTERNALS · BILLING/CHECKOUT.PY · 6 SYMBOLS",
     },
     logic: {
-      cam: new THREE.Vector3(-1.1, 5.8, 1.4),
-      look: new THREE.Vector3(-0.8, 1.4, -0.4),
-      label: "PLAIN-ENGLISH LOGIC",
-      detail: "chargeOrder() · guard branch → create invoice",
+      cam: new THREE.Vector3(-0.35, 6.4, 1.25),
+      look: new THREE.Vector3(-0.2, 2.0, -0.25),
+      readout: "LOGIC · CHARGEORDER() · GUARD BRANCH -> RETURN",
     },
   };
 
@@ -330,14 +291,7 @@ if (canvas) {
     for (const btn of altButtons) {
       btn.classList.toggle("active", btn.getAttribute("data-altitude") === next);
     }
-    if (telemetryEl) {
-      telemetryEl.innerHTML = "";
-      const dot = document.createElement("span");
-      dot.className = "telemetry-dot";
-      const strong = document.createElement("strong");
-      strong.textContent = presets[next].label;
-      telemetryEl.append(dot, strong, document.createTextNode(` · ${presets[next].detail}`));
-    }
+    if (readEl) readEl.textContent = presets[next].readout;
   }
 
   for (const btn of altButtons) {
@@ -358,7 +312,7 @@ if (canvas) {
     if (isDragging) {
       const dx = e.clientX - dragStartX;
       dragStartX = e.clientX;
-      dragYaw = Math.max(-0.8, Math.min(0.8, dragYaw + dx * 0.005));
+      dragYaw = Math.max(-0.85, Math.min(0.85, dragYaw + dx * 0.006));
     }
   });
   canvas.addEventListener("pointerleave", () => {
@@ -368,8 +322,8 @@ if (canvas) {
 
   function resize() {
     const rect = canvas.parentElement.getBoundingClientRect();
-    const w = Math.max(320, Math.floor(rect.width));
-    const h = Math.max(460, Math.floor(rect.height));
+    const w = Math.max(300, Math.floor(rect.width));
+    const h = Math.max(380, Math.floor(rect.height));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -385,42 +339,38 @@ if (canvas) {
     const t = clock.getElapsedTime();
     const p = presets[altitude];
 
-    // Smooth cinematic camera flight to chosen altitude
     desiredCam.copy(p.cam);
-    desiredCam.x += pointerX * 0.9;
+    desiredCam.x += pointerX * 0.7;
     desiredCam.y += pointerY * 0.35;
-    camera.position.lerp(desiredCam, 0.055);
-    currentLook.lerp(p.look, 0.06);
+    camera.position.lerp(desiredCam, 0.06);
+    currentLook.lerp(p.look, 0.065);
     camera.lookAt(currentLook);
 
-    const idleYaw = reducedMotion ? 0 : Math.sin(t * 0.22) * 0.08;
-    world.rotation.y += (dragYaw + idleYaw - world.rotation.y) * 0.05;
+    const idleYaw = reducedMotion ? 0 : Math.sin(t * 0.28) * 0.06;
+    world.rotation.y += (dragYaw + idleYaw - world.rotation.y) * 0.055;
 
-    // Emphasize active district / logic circuit cleanly per altitude
-    for (const df of districtFrames) {
-      const focused = altitude === "world" || df.id === "services";
-      df.borderMat.opacity += ((focused ? 0.58 : 0.14) - df.borderMat.opacity) * 0.08;
-      df.padMat.opacity += ((focused ? 0.075 : 0.015) - df.padMat.opacity) * 0.08;
+    for (const f of frames) {
+      const active = altitude === "world" || f.id === "services";
+      f.frameMat.opacity += ((active ? 0.85 : 0.2) - f.frameMat.opacity) * 0.08;
+      f.padMat.opacity += ((active ? 0.08 : 0.015) - f.padMat.opacity) * 0.08;
     }
 
-    for (const tw of towerMeshes) {
-      const focused = altitude === "world" || tw.district === "services";
-      const targetIntensity = focused ? 0.22 + Math.sin(t * 1.6 + tw.phase) * 0.05 : 0.04;
-      tw.boxMat.emissiveIntensity += (targetIntensity - tw.boxMat.emissiveIntensity) * 0.08;
-      tw.edgeMat.opacity += ((focused ? 0.72 : 0.18) - tw.edgeMat.opacity) * 0.08;
+    for (const b of blocks) {
+      const active = altitude === "world" || b.district === "services";
+      b.edgeMat.opacity += ((active ? 0.9 : 0.22) - b.edgeMat.opacity) * 0.08;
+      b.bodyMat.color.setHex(active ? 0xffffff : 0xeae8e1);
     }
 
     const showLogic = altitude === "logic" || altitude === "internals";
-    diamondMat.opacity += ((showLogic ? 0.95 : 0) - diamondMat.opacity) * 0.08;
-    branchMat.opacity += ((showLogic ? 0.9 : 0) - branchMat.opacity) * 0.08;
-    if (!reducedMotion) logicGroup.rotation.y = Math.sin(t * 0.8) * 0.12;
+    dMat.opacity += ((showLogic ? 1 : 0) - dMat.opacity) * 0.1;
+    bMat.opacity += ((showLogic ? 1 : 0) - bMat.opacity) * 0.1;
 
-    // Animate traveling luminous supply pulses
-    for (const a of arcs) {
-      a.pulse.visible = !reducedMotion;
-      if (a.pulse.visible) {
-        const u = (t * a.speed + a.offset) % 1;
-        a.curve.getPointAt(u, a.pulse.position);
+    for (const c of conduits) {
+      c.packet.visible = !reducedMotion;
+      if (c.packet.visible) {
+        const u = (t * c.speed + c.offset) % 1;
+        c.curve.getPointAt(u, c.packet.position);
+        c.packet.rotation.y = t * 1.6;
       }
     }
 

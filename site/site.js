@@ -1,6 +1,6 @@
 // Interactive copy buttons, agent setup tabs, and docs scroll spy
 function attachCopyHandlers() {
-  for (const btn of document.querySelectorAll("[data-copy]")) {
+  for (const btn of document.querySelectorAll("[data-copy], [data-copy-text]")) {
     btn.addEventListener("click", () => {
       const targetId = btn.getAttribute("data-copy");
       const rawText =
