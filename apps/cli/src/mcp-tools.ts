@@ -1,6 +1,7 @@
 import {
   AnalysisInputError,
   type ArchitectureBlueprint,
+  analyzeRuntimeSeams,
   type BlueprintLink,
   type BlueprintModule,
   type BlueprintRule,
@@ -24,6 +25,7 @@ import {
   dispatchCanvasDirective,
 } from "./director-bridge.js";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
+import { analyzeGitOverlays } from "./git-overlays.js";
 
 type Analysis = ReturnType<PolyglotProject["analyze"]>;
 type Module = Analysis["index"]["modules"][number];
@@ -468,6 +470,53 @@ export const mcpTools = [
       additionalProperties: false,
     },
     annotations: blueprintWriteAnnotations,
+  },
+  {
+    name: "codemap_seams",
+    description:
+      "Discover non-import runtime architecture seams across the workspace: HTTP/API calls matched to Express/FastAPI/Next.js/Go/Rust route handlers, Electron IPC channels, child-process/Worker spawns, and shared Drizzle/SQLAlchemy database table coupling across services and languages.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: {
+          type: "string",
+          enum: ["all", "http", "ipc", "process", "database"],
+          description: "Optional seam category filter (default all).",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 200,
+          description: "Maximum seams to return (default 80).",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+  },
+  {
+    name: "codemap_hotspots",
+    description:
+      "Analyze local Git commit history to find high-churn architectural hotspots (weighted by change frequency + fan-in blast radius) and hidden co-change coupling (files that repeatedly change together across commits without any direct static import).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        commits: {
+          type: "integer",
+          minimum: 10,
+          maximum: 500,
+          description: "Number of recent git commits to analyze (default 200).",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 100,
+          description: "Maximum hotspots and co-change pairs to return (default 30).",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
   },
 ] as const;
 
@@ -1132,7 +1181,11 @@ function rpcError(id: string | number | null, code: number, message: string) {
 }
 
 export function createMcpHandler(
-  load: () => { analysis: Analysis; diagnostics: () => Diagnostics },
+  load: () => {
+    analysis: Analysis;
+    diagnostics: () => Diagnostics;
+    sources?: ReadonlyMap<string, string>;
+  },
   options?: { readonly rootDir?: string },
 ) {
   const rootDir = options?.rootDir ?? process.cwd();
@@ -1192,7 +1245,7 @@ export function createMcpHandler(
         return rpcError(id, -32602, "Expected tool arguments to be an object.");
       }
       try {
-        const { analysis, diagnostics } = load();
+        const { analysis, diagnostics, sources } = load();
         let data: unknown;
         switch (name) {
           case "codemap_overview":
@@ -1551,6 +1604,50 @@ export function createMcpHandler(
               hint: result.delivered
                 ? `Interactive ${steps.length}-step tour pushed live to ${result.canvasUrl}. The user can step through with Next/Prev, Auto-Play, or Arrow keys.`
                 : `Interactive ${steps.length}-step tour saved. Ask the user to open CodeMap with \`npx codemap-dev\` and the tour will launch automatically.`,
+            };
+            break;
+          }
+          case "codemap_seams": {
+            const kindFilter = readOptionalString(args, "kind") ?? "all";
+            if (
+              kindFilter !== "all" &&
+              kindFilter !== "http" &&
+              kindFilter !== "ipc" &&
+              kindFilter !== "process" &&
+              kindFilter !== "database"
+            ) {
+              throw new AnalysisInputError(
+                "Expected kind to be all, http, ipc, process, or database.",
+              );
+            }
+            const limit = readInteger(args, "limit", 80, 1, 200);
+            const report = analyzeRuntimeSeams(analysis.index, sources ?? new Map());
+            const filtered =
+              kindFilter === "all"
+                ? report.seams
+                : report.seams.filter((s) => s.kind === kindFilter);
+            data = {
+              repository: report.repository,
+              revision: report.revision,
+              evidence: report.evidence,
+              counts: report.counts,
+              seams: filtered.slice(0, limit),
+              tables: report.tables.slice(0, 40),
+              truncated: filtered.length > limit,
+            };
+            break;
+          }
+          case "codemap_hotspots": {
+            const commits = readInteger(args, "commits", 200, 10, 500);
+            const limit = readInteger(args, "limit", 30, 1, 100);
+            const report = analyzeGitOverlays(rootDir, analysis.index, commits);
+            data = {
+              available: report.available,
+              commitsAnalyzed: report.commitsAnalyzed,
+              summary: report.summary,
+              hotspots: report.hotspots.slice(0, limit),
+              hiddenCouplings: report.hiddenCouplings.slice(0, limit),
+              coChanges: report.coChanges.slice(0, limit),
             };
             break;
           }

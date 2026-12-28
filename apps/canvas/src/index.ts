@@ -4,6 +4,8 @@ import {
   exportArchitectureMarkdown,
   exportFeatureMarkdown,
   exportLogicMarkdown,
+  isTestOrBenchPath,
+  type ProjectIndex,
 } from "@codemap/air";
 import { buildPanel } from "./build-view.js";
 import {
@@ -55,11 +57,20 @@ type Depth =
       readonly symbolId: string;
     };
 
+let rawIndex: ProjectIndex | undefined;
 let graph: Graph | undefined;
 let depth: Depth = { level: "world" };
 let worldExpanded = false;
 let showFolders = true;
+let hideTests = true;
 let plainEnglish = false;
+
+function buildActiveGraph(index: ProjectIndex): Graph {
+  if (!hideTests) return graphOf(index);
+  const prod = index.modules.filter((m) => !isTestOrBenchPath(m.path));
+  if (prod.length === 0 || prod.length === index.modules.length) return graphOf(index);
+  return graphOf({ ...index, modules: prod });
+}
 let flow: FlowDirection = "provides";
 let page = 0,
   list = false,
@@ -1393,7 +1404,20 @@ async function update(force = false) {
       if (tracing && palette instanceof HTMLDialogElement) palette.close();
       get("trace").removeAttribute("disabled");
       panel.close();
-      graph = graphOf(index);
+      rawIndex = index;
+      const testCount = index.modules.filter((m) => isTestOrBenchPath(m.path)).length;
+      const hideTestsBtn = document.getElementById("hide-tests");
+      if (hideTestsBtn) {
+        hideTestsBtn.hidden = testCount === 0;
+        hideTestsBtn.setAttribute("aria-pressed", String(hideTests));
+        const labelSpan = hideTestsBtn.querySelector("span");
+        if (labelSpan) {
+          labelSpan.textContent = hideTests
+            ? `Tests hidden (${testCount})`
+            : `Showing tests (${testCount})`;
+        }
+      }
+      graph = buildActiveGraph(index);
       void loadEntries(graph);
       get("repo").textContent = index.repository;
       renderStackPills(workspaceState);
@@ -1477,6 +1501,28 @@ refresh.onclick = () => {
   if (active) active.abort();
   else void update(true);
 };
+
+const hideTestsBtn = document.getElementById("hide-tests");
+if (hideTestsBtn) {
+  hideTestsBtn.onclick = () => {
+    if (!rawIndex) return;
+    hideTests = !hideTests;
+    const testCount = rawIndex.modules.filter((m) => isTestOrBenchPath(m.path)).length;
+    hideTestsBtn.setAttribute("aria-pressed", String(hideTests));
+    const labelSpan = hideTestsBtn.querySelector("span");
+    if (labelSpan) {
+      labelSpan.textContent = hideTests
+        ? `Tests hidden (${testCount})`
+        : `Showing tests (${testCount})`;
+    }
+    graph = buildActiveGraph(rawIndex);
+    depth = { level: "world" };
+    page = 0;
+    panel.close();
+    tree(graph);
+    render(true);
+  };
+}
 
 function executeDirectorStop(stop: DirectorStop) {
   if (!graph) return;

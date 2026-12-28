@@ -12,6 +12,7 @@ const project = new PolyglotProject(repository, config, { allowEmpty: true });
 let cached:
   | {
       stamp: string;
+      files: ReadonlyMap<string, string>;
       analysis: ReturnType<PolyglotProject["analyze"]>;
       diagnostics?: ReturnType<ReturnType<PolyglotProject["analyze"]>["diagnostics"]>;
     }
@@ -26,11 +27,13 @@ function load() {
   }
   const stamp = hash.digest("hex");
   if (!cached || cached.stamp !== stamp) {
-    cached = { stamp, analysis: project.analyze(readProject(paths)) };
+    const files = readProject(paths);
+    cached = { stamp, files, analysis: project.analyze(files) };
   }
   const entry = cached;
   return {
     analysis: entry.analysis,
+    sources: entry.files,
     diagnostics() {
       entry.diagnostics ??= entry.analysis.diagnostics();
       return entry.diagnostics;

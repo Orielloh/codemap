@@ -195,6 +195,15 @@ export {
   extractRustManifestDeps,
 } from "./rust.js";
 export {
+  analyzeRuntimeSeams,
+  normalizeHttpRoute,
+  type RuntimeEndpoint,
+  type RuntimeSeam,
+  type RuntimeSeamKind,
+  type RuntimeSeamReport,
+  type SharedTableCoupling,
+} from "./seams.js";
+export {
   compareExecutions,
   cpuCostUsd,
   failureImpact,

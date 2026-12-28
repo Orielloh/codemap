@@ -201,6 +201,8 @@ npx codemap-dev hooks uninstall</pre>
             <tr><td><code>codemap_plan_move</code></td><td>Read-only folder move simulation with cohesion deltas and exact import rewrites.</td></tr>
             <tr><td><code>codemap_focus</code></td><td>Flies the user's live open canvas to any altitude (world, folder, module, logic flowchart, feature, diff, blueprint) with on-canvas narration.</td></tr>
             <tr><td><code>codemap_tour</code></td><td>Pushes a multi-step interactive guided tour (1–12 stops) onto the live canvas with Prev/Next/Auto-Play controls.</td></tr>
+            <tr><td><code>codemap_seams</code></td><td>Uncovers non-import runtime boundaries: HTTP routes (React → Express → FastAPI/Go/Rust), Electron IPC, Worker spawns, and shared DB tables.</td></tr>
+            <tr><td><code>codemap_hotspots</code></td><td>Local Git churn risk hotspots and hidden co-change coupling (files changing together without static imports).</td></tr>
             <tr><td><code>codemap_blueprint_read</code></td><td>Reads <code>codemap.blueprint.json</code>, build order, and Planned vs. Verified status.</td></tr>
             <tr><td><code>codemap_blueprint_upsert</code></td><td>Creates or updates layers, planned modules, links, and guardrails live on canvas.</td></tr>
             <tr><td><code>codemap_blueprint_verify</code></td><td>Verifies actual code against <code>codemap.blueprint.json</code> and returns next ready module.</td></tr>

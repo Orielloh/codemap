@@ -4,11 +4,13 @@ import {
   analyzeArchitectureIntent,
   analyzeFolderBoundaries,
   analyzePythonProject,
+  analyzeRuntimeSeams,
   discoverPlatformFeatures,
   moduleId,
   type ProjectIndex,
 } from "@codemap/air";
 import { PolyglotProject } from "@codemap/typescript-analysis";
+import { parseGitChurnAndCoChange } from "../apps/cli/dist/git-overlays.js";
 import { createMcpHandler } from "../apps/cli/dist/mcp-tools.js";
 
 test("nested Python service resolves internal imports relative to its service root and picks main.py as mainModule", () => {
@@ -382,4 +384,195 @@ test("MCP codemap_focus and codemap_tour resolve canonical targets cleanly", () 
   };
   assert.equal(tourRes.result.structuredContent.stepCount, 2);
   assert.equal(tourRes.result.structuredContent.steps[1]?.moduleId, moduleId("demo", "src/app.ts"));
+});
+
+test("analyzeRuntimeSeams connects HTTP routes across React -> Express -> FastAPI, Electron IPC, Workers, and shared DB tables", () => {
+  const files = new Map<string, string>([
+    [
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          jsx: "preserve",
+          strict: true,
+        },
+        include: ["apps/**/*.ts", "apps/**/*.tsx", "lib/**/*.ts"],
+      }),
+    ],
+    ["lib/db/schema.ts", 'export const reviews = pgTable("reviews", { id: text("id") });\n'],
+    [
+      "apps/web/src/ReviewPage.tsx",
+      `export async function loadReview(id: string) { return fetch(\`/api/reviews/\${id}\`); }\n`,
+    ],
+    [
+      "apps/api/src/routes.ts",
+      'export function register(router: any, db: any) {\n  router.get("/api/reviews/:id", async () => {\n    await db.select().from(reviews);\n    return fetch("http://localhost:8000/agents/review");\n  });\n}\n',
+    ],
+    [
+      "apps/api/src/index.ts",
+      'export function boot() { return new Worker("./agentWorker.js"); }\n',
+    ],
+    ["apps/api/src/agentWorker.ts", "export function work() { return true; }\n"],
+    [
+      "apps/desktop/main.ts",
+      'export function init(ipcMain: any) { ipcMain.handle("vault:export", () => "ok"); }\n',
+    ],
+    [
+      "apps/desktop/preload.ts",
+      'export function exportVault(ipcRenderer: any) { return ipcRenderer.invoke("vault:export"); }\n',
+    ],
+    ["services/agents/requirements.txt", "fastapi\n"],
+    [
+      "services/agents/review_router.py",
+      'router = APIRouter(prefix="/agents")\n@router.post("/review")\ndef run_review():\n    sql = "SELECT * FROM reviews"\n    return sql\n',
+    ],
+  ]);
+
+  const analysis = new PolyglotProject("full").analyze(files);
+  const report = analyzeRuntimeSeams(analysis.index, files);
+
+  assert.ok(
+    report.seams.some(
+      (s) =>
+        s.kind === "http" &&
+        s.fromPath === "apps/web/src/ReviewPage.tsx" &&
+        s.toPath === "apps/api/src/routes.ts",
+    ),
+    "React fetch -> Express route seam detected",
+  );
+  assert.ok(
+    report.seams.some(
+      (s) =>
+        s.kind === "http" &&
+        s.crossLanguage &&
+        s.fromPath === "apps/api/src/routes.ts" &&
+        s.toPath === "services/agents/review_router.py",
+    ),
+    "Express -> Python FastAPI cross-language HTTP seam detected",
+  );
+  assert.ok(
+    report.seams.some(
+      (s) =>
+        s.kind === "ipc" &&
+        s.key === "vault:export" &&
+        s.fromPath === "apps/desktop/preload.ts" &&
+        s.toPath === "apps/desktop/main.ts",
+    ),
+    "Electron IPC seam detected",
+  );
+  assert.ok(
+    report.seams.some(
+      (s) =>
+        s.kind === "process" &&
+        s.fromPath === "apps/api/src/index.ts" &&
+        s.toPath === "apps/api/src/agentWorker.ts",
+    ),
+    "Worker spawn seam detected",
+  );
+  assert.ok(
+    report.seams.some(
+      (s) =>
+        s.kind === "database" &&
+        s.key === "reviews" &&
+        s.crossLanguage &&
+        s.fromPath === "services/agents/review_router.py" &&
+        s.toPath === "lib/db/schema.ts",
+    ),
+    "Cross-language shared DB table seam detected",
+  );
+
+  // Verify MCP codemap_seams returns structured seams cleanly
+  const handle = createMcpHandler(
+    () => ({ analysis, diagnostics: () => analysis.diagnostics(), sources: files }),
+    { rootDir: process.cwd() },
+  );
+  const seamRaw = handle(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/call",
+      params: { name: "codemap_seams", arguments: { kind: "http" } },
+    }),
+  );
+  assert.ok(seamRaw);
+  const seamRes = JSON.parse(seamRaw) as {
+    result: { structuredContent: { counts: { httpSeams: number; crossLanguageSeams: number } } };
+  };
+  assert.ok(seamRes.result.structuredContent.counts.httpSeams >= 2);
+  assert.ok(seamRes.result.structuredContent.counts.crossLanguageSeams >= 2);
+});
+
+test("parseGitChurnAndCoChange detects high-churn hotspots and hidden cross-language co-change coupling", () => {
+  const repo = "gitdemo";
+  const index: ProjectIndex = {
+    schemaVersion: 2,
+    scope: "polyglot-project",
+    evidence: "static",
+    repository: repo,
+    config: "tsconfig.json",
+    analyzer: "test",
+    revision: "rev-git",
+    modules: [
+      {
+        id: moduleId(repo, "apps/api/routes.ts"),
+        path: "apps/api/routes.ts",
+        config: "tsconfig.json",
+        length: 100,
+        symbols: [],
+        exports: [],
+        dependencies: [],
+        references: [],
+      },
+      {
+        id: moduleId(repo, "services/agents/schema.py"),
+        path: "services/agents/schema.py",
+        config: "services/agents/requirements.txt",
+        length: 100,
+        symbols: [],
+        exports: [],
+        dependencies: [],
+        references: [],
+      },
+      {
+        id: moduleId(repo, "lib/stable.ts"),
+        path: "lib/stable.ts",
+        config: "tsconfig.json",
+        length: 100,
+        symbols: [],
+        exports: [],
+        dependencies: [],
+        references: [],
+      },
+    ],
+  };
+
+  const fakeLog = [
+    "COMMIT:aaa1",
+    "12\t4\tapps/api/routes.ts",
+    "8\t2\tservices/agents/schema.py",
+    "COMMIT:aaa2",
+    "20\t5\tapps/api/routes.ts",
+    "14\t1\tservices/agents/schema.py",
+    "COMMIT:aaa3",
+    "5\t1\tapps/api/routes.ts",
+    "9\t3\tservices/agents/schema.py",
+    "COMMIT:aaa4",
+    "10\t2\tapps/api/routes.ts",
+    "6\t2\tservices/agents/schema.py",
+    "COMMIT:aaa5",
+    "3\t0\tlib/stable.ts",
+  ].join("\n");
+
+  const report = parseGitChurnAndCoChange(fakeLog, index);
+  assert.equal(report.available, true);
+  assert.equal(report.commitsAnalyzed, 5);
+  assert.equal(report.hotspots[0]?.path, "apps/api/routes.ts");
+  assert.equal(report.hotspots[0]?.commits, 4);
+  assert.equal(report.hiddenCouplings.length, 1);
+  assert.equal(report.hiddenCouplings[0]?.fileA, "apps/api/routes.ts");
+  assert.equal(report.hiddenCouplings[0]?.fileB, "services/agents/schema.py");
+  assert.equal(report.hiddenCouplings[0]?.sharedCommits, 4);
+  assert.equal(report.hiddenCouplings[0]?.hasStaticImport, false);
 });

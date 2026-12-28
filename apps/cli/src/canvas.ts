@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   AnalysisInputError,
+  analyzeRuntimeSeams,
   type BlueprintTemplateId,
   diffArchitectures,
   PolyglotProject,
@@ -23,6 +24,7 @@ import {
   unregisterCanvasSession,
 } from "./director-bridge.js";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
+import { analyzeGitOverlays } from "./git-overlays.js";
 import { writeWorkspaceBoundaries } from "./policy-io.js";
 import { projectPaths } from "./read-selection.js";
 import {
@@ -84,8 +86,11 @@ export function startCanvas(options: CanvasStartOptions = {}) {
         json: string;
         diagnostics?: string;
         features?: string;
+        seams?: string;
+        gitOverlays?: string;
         diffs: Map<string, string>;
         sources: Map<string, string>;
+        sourceByPath: Map<string, string>;
         analysis: ReturnType<PolyglotProject["analyze"]>;
       }
     | undefined;
@@ -154,10 +159,12 @@ export function startCanvas(options: CanvasStartOptions = {}) {
     const analysis = project.analyze(files);
     const { index } = analysis;
     const sources = new Map<string, string>();
+    const sourceByPath = new Map<string, string>();
     for (const module of index.modules) {
       const text = files.get(module.path);
       if (text === undefined) throw new Error("Index and capture disagree.");
       sources.set(module.id, text);
+      sourceByPath.set(module.path, text);
     }
     current = {
       rootDir: activeWorkspace.rootDir,
@@ -166,6 +173,7 @@ export function startCanvas(options: CanvasStartOptions = {}) {
       json: JSON.stringify(index),
       diffs: new Map(),
       sources,
+      sourceByPath,
       analysis,
     };
     return current;
@@ -485,7 +493,9 @@ export function startCanvas(options: CanvasStartOptions = {}) {
         path === "/feature-evolution" ||
         path === "/feature-map" ||
         path === "/diff-refs" ||
-        path === "/diff"
+        path === "/diff" ||
+        path === "/seams" ||
+        path === "/git-overlays"
       ) {
         if (!current || current.revision !== url.searchParams.get("revision"))
           return send(409, "Revision changed. Refresh the map.");
@@ -560,6 +570,18 @@ export function startCanvas(options: CanvasStartOptions = {}) {
             ...(title ? { title } : {}),
           });
           return send(200, JSON.stringify(map), "application/json");
+        }
+        if (path === "/seams") {
+          current.seams ??= JSON.stringify(
+            analyzeRuntimeSeams(current.analysis.index, current.sourceByPath),
+          );
+          return send(200, current.seams, "application/json");
+        }
+        if (path === "/git-overlays") {
+          current.gitOverlays ??= JSON.stringify(
+            analyzeGitOverlays(activeWorkspace.rootDir, current.analysis.index),
+          );
+          return send(200, current.gitOverlays, "application/json");
         }
         if (path === "/functions")
           return send(200, JSON.stringify(current.analysis.functions), "application/json");

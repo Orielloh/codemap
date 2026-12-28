@@ -14,9 +14,10 @@ This repository uses **CodeMap** (`codemap-dev`) for deterministic static archit
 Whenever the user asks _"Give me a tour of this codebase"_, _"Walk me through how feature X works"_, or _"Show me the architecture"_:
 
 1. Call `codemap_overview` to map top-level areas, entrypoints (`mainModule`), folder archetypes, and discovered `platformFeatures`.
-2. Call `codemap_feature_map` on the key user-facing feature(s) to trace exact left-to-right evolution across folders.
-3. Call `codemap_inspect_module` on the 2–4 pivotal files (entry point, core hub, key domain service) to confirm real symbols, callers, and dependencies.
-4. **Drive the live canvas with `codemap_tour`** (or `codemap_focus` stop-by-stop):
+2. Call `codemap_seams` to uncover cross-service HTTP/IPC/Worker/DB boundaries (e.g., Frontend → Express → FastAPI) and `codemap_hotspots` to spot high-churn hubs and hidden co-change pairs.
+3. Call `codemap_feature_map` on the key user-facing feature(s) to trace exact left-to-right evolution across folders.
+4. Call `codemap_inspect_module` on the 2–4 pivotal files (entry point, core hub, key domain service) to confirm real symbols, callers, and dependencies.
+5. **Drive the live canvas with `codemap_tour`** (or `codemap_focus` stop-by-stop):
    - Start at `view: "world"` (10,000ft system overview).
    - Fly to `view: "area"` or `"folder"` for the main domain package.
    - Open `view: "feature"` for the end-to-end feature evolution.

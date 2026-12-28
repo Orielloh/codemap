@@ -190,6 +190,8 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
         "codemap_blueprint_verify",
         "codemap_focus",
         "codemap_tour",
+        "codemap_seams",
+        "codemap_hotspots",
       ],
     );
 
