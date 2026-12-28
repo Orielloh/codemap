@@ -25,6 +25,7 @@
     "release:build": "pnpm build && node scripts/pack-release.mjs",
     "release:pack": "pnpm build && node scripts/pack-release.mjs --pack",
     "demo:build": "pnpm build && node scripts/build-demo.mjs",
+    "demo:deploy": "pnpm demo:build && cf deploy ./demo",
     "benchmark": "pnpm build && node benchmarks/analysis.ts && node benchmarks/project.ts"
   },
   "devDependencies": {

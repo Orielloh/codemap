@@ -387,4 +387,23 @@ for (const snap of [polySnapshot, codemapSnapshot]) {
   });
 }
 writeFileSync(join(snapshotsDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+writeFileSync(
+  join(outDir, "_headers"),
+  [
+    "/*",
+    "  X-Content-Type-Options: nosniff",
+    "  X-Frame-Options: DENY",
+    "  Referrer-Policy: strict-origin-when-cross-origin",
+    "",
+    "/snapshots/*",
+    "  Cache-Control: public, max-age=300",
+    "",
+    "/air/*",
+    "  Cache-Control: public, max-age=3600",
+    "",
+    "/dist/*",
+    "  Cache-Control: public, max-age=3600",
+    "",
+  ].join("\n"),
+);
 console.log(`Static web demo ready at ${outDir}`);

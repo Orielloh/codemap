@@ -12,4 +12,5 @@ coverage/
 output/
 release/
 demo/
+.cloudflare/
 Thumbs.db
