@@ -5,6 +5,7 @@ import {
   type GuardrailReport,
   suggestStarterGuardrails,
 } from "@codemap/air";
+import { savePolicyBoundaries } from "./data.js";
 import { button, el } from "./dom.js";
 import type { FlowDirection, Graph } from "./graph.js";
 
@@ -38,7 +39,10 @@ export function guardrailsView(container: HTMLElement, actions: GuardrailsAction
   let draftLevel: "required" | "advisory" = "required";
   let draftReason = "";
   let formError = "";
+  let saveMessage = "";
+  let saving = false;
   let copyTimer: number | undefined;
+  let saveReq: AbortController | undefined;
 
   function emitOverlay(report?: GuardrailReport) {
     if (!currentModel || !report) {
@@ -258,10 +262,41 @@ export function guardrailsView(container: HTMLElement, actions: GuardrailsAction
         activeSec.append(card);
       }
 
-      // Export codemap.json footer
+      // Persist / Export codemap.json footer
       const exportRow = el("div", "refactor-export-row");
+      const saveBtn = button(
+        saving ? "Saving…" : "Save to codemap.json",
+        () => {
+          if (saving) return;
+          saveReq?.abort();
+          const controller = new AbortController();
+          saveReq = controller;
+          saving = true;
+          formError = "";
+          saveMessage = "";
+          render();
+          void savePolicyBoundaries(rules, controller.signal)
+            .then((res) => {
+              if (controller.signal.aborted) return;
+              saving = false;
+              rules = [...res.boundaries];
+              saveMessage = `Saved ${res.boundaries.length} ${res.boundaries.length === 1 ? "rule" : "rules"} to ${res.file} ✓`;
+              render();
+            })
+            .catch((err) => {
+              if (controller.signal.aborted) return;
+              saving = false;
+              formError = err instanceof Error ? err.message : "Could not save codemap.json.";
+              render();
+            });
+        },
+        "guide-action-btn primary",
+        "save",
+      );
+      if (saving) saveBtn.setAttribute("disabled", "true");
+
       const copyBtn = button(
-        "Copy codemap.json",
+        "Copy JSON",
         () => {
           const json = formatCodemapPolicyJson(rules);
           void navigator.clipboard?.writeText(json).then(() => {
@@ -269,11 +304,11 @@ export function guardrailsView(container: HTMLElement, actions: GuardrailsAction
             if (span) span.textContent = "Copied ✓";
             window.clearTimeout(copyTimer);
             copyTimer = window.setTimeout(() => {
-              if (span) span.textContent = "Copy codemap.json";
+              if (span) span.textContent = "Copy JSON";
             }, 1800);
           });
         },
-        "guide-action-btn primary",
+        "guide-action-btn",
         "code",
       );
       const dlBtn = button(
@@ -282,8 +317,9 @@ export function guardrailsView(container: HTMLElement, actions: GuardrailsAction
         "guide-action-btn",
         "save",
       );
-      exportRow.append(copyBtn, dlBtn);
+      exportRow.append(saveBtn, copyBtn, dlBtn);
       activeSec.append(exportRow);
+      if (saveMessage) activeSec.append(el("div", "bp-save-note", saveMessage));
       container.append(activeSec);
     }
 

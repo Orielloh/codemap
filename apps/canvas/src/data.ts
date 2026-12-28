@@ -4,6 +4,7 @@ import type {
   ArchitectureIntent,
   BlueprintReconciliation,
   BlueprintTemplateId,
+  BoundaryRule,
   DetectedFramework,
   FeatureEvolution,
   FeatureMap,
@@ -716,4 +717,35 @@ export async function saveBlueprint(
   const value: unknown = await response.json();
   if (!validBlueprintPayload(value)) throw new Error("Invalid saved blueprint response.");
   return value;
+}
+
+export async function savePolicyBoundaries(
+  boundaries: readonly BoundaryRule[],
+  signal: AbortSignal,
+): Promise<{
+  readonly saved: boolean;
+  readonly file: string;
+  readonly boundaries: readonly BoundaryRule[];
+}> {
+  const response = await fetch("/policy", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CodeMap": "canvas",
+    },
+    body: JSON.stringify({ boundaries }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  const value: unknown = await response.json();
+  if (!record(value) || value["saved"] !== true || typeof value["file"] !== "string") {
+    throw new Error("Invalid policy save response.");
+  }
+  return {
+    saved: true,
+    file: value["file"],
+    boundaries: Array.isArray(value["boundaries"])
+      ? (value["boundaries"] as BoundaryRule[])
+      : boundaries,
+  };
 }

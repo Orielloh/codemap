@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, type FSWatcher, lstatSync, readFileSync, watch } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +17,7 @@ import {
   writeWorkspaceBlueprint,
 } from "./blueprint-io.js";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
+import { writeWorkspaceBoundaries } from "./policy-io.js";
 import { projectPaths } from "./read-selection.js";
 import {
   loadRecentWorkspaces,
@@ -83,7 +84,49 @@ export function startCanvas(options: CanvasStartOptions = {}) {
       }
     | undefined;
 
+  // Event-driven filesystem watcher avoids rescanning hundreds/thousands of files on idle polls.
+  let watcher: FSWatcher | undefined;
+  let watchActive = false;
+  let watchDirty = true;
+  let lastScanAt = 0;
+  const watchFallbackIntervalMs = 30_000;
+  const ignoredWatchSegment =
+    /(?:^|[\\/])(?:\.git|node_modules|dist|build|coverage|release|output|target|__pycache__)(?:$|[\\/])/;
+
+  function attachWatcher(rootDir: string) {
+    watcher?.close();
+    watcher = undefined;
+    watchActive = false;
+    watchDirty = true;
+    try {
+      watcher = watch(rootDir, { recursive: true }, (_event, filename) => {
+        if (typeof filename === "string" && ignoredWatchSegment.test(filename)) return;
+        watchDirty = true;
+      });
+      watcher.on("error", () => {
+        watchActive = false;
+        watchDirty = true;
+      });
+      watchActive = true;
+    } catch {
+      watchActive = false;
+      watchDirty = true;
+    }
+  }
+  attachWatcher(activeWorkspace.rootDir);
+
   function refresh(force: boolean) {
+    const now = Date.now();
+    if (
+      !force &&
+      watchActive &&
+      !watchDirty &&
+      current?.rootDir === activeWorkspace.rootDir &&
+      current.analysis.index.modules.length > 50 &&
+      now - lastScanAt < watchFallbackIntervalMs
+    ) {
+      return current;
+    }
     const paths = projectPaths(
       activeWorkspace.rootDir,
       workspaceIncludesJs(activeWorkspace),
@@ -95,6 +138,8 @@ export function startCanvas(options: CanvasStartOptions = {}) {
       hash.update(JSON.stringify([path, stat.size, stat.mtimeMs, stat.ctimeMs]));
     }
     const stamp = hash.digest("hex");
+    lastScanAt = now;
+    watchDirty = false;
     if (!force && current?.rootDir === activeWorkspace.rootDir && current.stamp === stamp) {
       return current;
     }
@@ -164,7 +209,8 @@ export function startCanvas(options: CanvasStartOptions = {}) {
       req.method === "POST" &&
       (req.url === "/workspaces/open" ||
         req.url === "/workspaces/new-blueprint" ||
-        req.url === "/blueprint");
+        req.url === "/blueprint" ||
+        req.url === "/policy");
     if (
       !address ||
       typeof address === "string" ||
@@ -235,12 +281,14 @@ export function startCanvas(options: CanvasStartOptions = {}) {
         try {
           activeWorkspace = nextWs;
           current = undefined;
+          attachWatcher(nextWs.rootDir);
           refreshed = refresh(true);
           saveRecentWorkspace(prevWs);
           recentWorkspaces = saveRecentWorkspace(nextWs);
         } catch (err) {
           activeWorkspace = prevWs;
           current = prevCurrent;
+          attachWatcher(prevWs.rootDir);
           throw err;
         }
         return send(
@@ -276,12 +324,14 @@ export function startCanvas(options: CanvasStartOptions = {}) {
         try {
           activeWorkspace = nextWs;
           current = undefined;
+          attachWatcher(nextWs.rootDir);
           refreshed = refresh(true);
           saveRecentWorkspace(prevWs);
           recentWorkspaces = saveRecentWorkspace(nextWs);
         } catch (err) {
           activeWorkspace = prevWs;
           current = prevCurrent;
+          attachWatcher(prevWs.rootDir);
           throw err;
         }
         return send(
@@ -331,6 +381,25 @@ export function startCanvas(options: CanvasStartOptions = {}) {
             stamp: written.stamp,
             blueprint: written.blueprint,
             reconciliation,
+          }),
+          "application/json",
+        );
+      }
+      if (path === "/policy" && req.method === "POST") {
+        const payload = await readJsonBody(req, 64 * 1024);
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+          return send(400, "Expected { boundaries: BoundaryRule[] }.");
+        }
+        const rec = payload as Record<string, unknown>;
+        const written = writeWorkspaceBoundaries(activeWorkspace.rootDir, rec["boundaries"]);
+        watchDirty = true;
+        refresh(true);
+        return send(
+          200,
+          JSON.stringify({
+            saved: true,
+            file: written.file,
+            boundaries: written.boundaries,
           }),
           "application/json",
         );
@@ -498,6 +567,7 @@ export function startCanvas(options: CanvasStartOptions = {}) {
   });
 
   function shutdown() {
+    watcher?.close();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 500).unref();
   }

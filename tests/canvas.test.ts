@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -256,4 +256,62 @@ test("unified CLI handles help, version, and .gitignore filtering in project sca
     idx.modules.map((m) => m.path),
     ["src/app.js"],
   );
+
+  // Verify POST /policy writes codemap.json while preserving existing workflows/roles
+  writeFileSync(
+    join(root, "codemap.json"),
+    JSON.stringify({
+      version: 1,
+      boundaries: [],
+      workflows: [{ name: "Main", file: "src/app.js", symbol: "main" }],
+    }),
+  );
+  const savePolicyRes = await fetch(`${url}policy`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Sec-Fetch-Site": "same-origin",
+      "X-CodeMap": "canvas",
+    },
+    body: JSON.stringify({
+      boundaries: [
+        { from: "src", to: "generated", level: "required", reason: "Keep src isolated." },
+      ],
+    }),
+    signal: t.signal,
+  });
+  assert.equal(savePolicyRes.status, 200);
+  const savedPolicy = JSON.parse(readFileSync(join(root, "codemap.json"), "utf8")) as {
+    boundaries: { from: string; to: string }[];
+    workflows: { name: string }[];
+  };
+  assert.equal(savedPolicy.boundaries.length, 1);
+  assert.equal(savedPolicy.boundaries[0]?.from, "src");
+  assert.equal(savedPolicy.workflows[0]?.name, "Main");
+
+  // Verify codemap hooks install/status/uninstall cleanly preserves custom hook lines
+  mkdirSync(join(root, ".git", "hooks"), { recursive: true });
+  writeFileSync(join(root, ".git", "hooks", "pre-push"), "#!/bin/sh\necho custom-hook\n");
+  const installOut = execFileSync(process.execPath, [cliPath, "hooks", "install"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.match(installOut, /Installed CodeMap pre-push hook/);
+  const statusOut = execFileSync(process.execPath, [cliPath, "hooks", "status"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.match(statusOut, /installed/);
+  const hookAfterInstall = readFileSync(join(root, ".git", "hooks", "pre-push"), "utf8");
+  assert.match(hookAfterInstall, /echo custom-hook/);
+  assert.match(hookAfterInstall, /codemap check/);
+
+  const uninstallOut = execFileSync(process.execPath, [cliPath, "hooks", "uninstall"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.match(uninstallOut, /Removed CodeMap pre-push hook/);
+  const hookAfterUninstall = readFileSync(join(root, ".git", "hooks", "pre-push"), "utf8");
+  assert.match(hookAfterUninstall, /echo custom-hook/);
+  assert.doesNotMatch(hookAfterUninstall, /codemap check/);
 });

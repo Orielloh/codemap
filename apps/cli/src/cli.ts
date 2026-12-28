@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startCanvas } from "./canvas.js";
+import { gitHookStatus, installGitHook, uninstallGitHook } from "./hooks.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -30,6 +31,7 @@ Usage:
   codemap report [repo-name] [--diff [ref]] [--svg]     Print Markdown/Mermaid PR report or SVG map
   codemap check [repo-name] [tsconfig.json]             Run architecture diagnostics & guardrails (CI)
   codemap verify-blueprint [repo-name]                  Verify code against codemap.blueprint.json (CI)
+  codemap hooks [install | uninstall | status]          Manage local pre-push guardrail Git hook
   codemap --help | --version                            Show help or version
 
 Examples:
@@ -82,6 +84,42 @@ if (first === "--help" || first === "-h" || first === "help") {
   runScript("index.js", ["--diagnostics", ...repoArgs]);
 } else if (first === "verify-blueprint") {
   runScript("index.js", ["--blueprint", ...args.slice(1)]);
+} else if (first === "hooks") {
+  const action = args[1] ?? "status";
+  try {
+    if (action === "install") {
+      const res = installGitHook(process.cwd());
+      process.stdout.write(
+        `${res.updated ? "Updated" : "Installed"} CodeMap pre-push hook at ${res.hookPath}\n`,
+      );
+    } else if (action === "uninstall" || action === "remove") {
+      const res = uninstallGitHook(process.cwd());
+      process.stdout.write(
+        res.removed
+          ? `Removed CodeMap pre-push hook from ${res.hookPath}\n`
+          : "No CodeMap pre-push hook was installed.\n",
+      );
+    } else if (action === "status") {
+      const st = gitHookStatus(process.cwd());
+      if (!st.gitFound) {
+        process.stdout.write("Not a git repository.\n");
+      } else {
+        process.stdout.write(
+          `CodeMap pre-push hook: ${st.installed ? "installed" : "not installed"} (${st.hookPath})\n` +
+            `codemap.json guardrails: ${st.hasPolicy ? "present" : "none"}\n` +
+            `codemap.blueprint.json: ${st.hasBlueprint ? "present" : "none"}\n`,
+        );
+      }
+    } else {
+      process.stderr.write(
+        `Unknown hooks subcommand: ${action}. Use install, uninstall, or status.\n`,
+      );
+      process.exitCode = 1;
+    }
+  } catch (err) {
+    process.stderr.write(`codemap hooks: ${err instanceof Error ? err.message : "Failed"}\n`);
+    process.exitCode = 1;
+  }
 } else if (first === "--project" || first === "--diagnostics" || first === "--report") {
   runScript("index.js", args);
 } else if (first === "analyze") {

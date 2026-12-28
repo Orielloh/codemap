@@ -96,6 +96,9 @@ npx codemap check
 
 # Verify implementation against codemap.blueprint.json in CI (exits 2 on rule violations)
 npx codemap verify-blueprint
+
+# Enforce guardrails locally on every git push (no CI billing required!)
+npx codemap hooks install
 ```
 
 ---
