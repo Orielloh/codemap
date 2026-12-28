@@ -272,3 +272,40 @@ test("PolyglotProject merges TypeScript and Python workspaces into one unified i
   assert.ok(titles.includes("Auth API"));
   assert.ok(titles.includes("Home View"));
 });
+
+test("PolyglotProject unifies TypeScript, Python, Go, and Rust services in one monorepo", () => {
+  const poly = new PolyglotProject("polyshop");
+  const files = new Map([
+    [
+      "tsconfig.json",
+      JSON.stringify({ compilerOptions: { jsx: "preserve" }, include: ["web/**/*"] }),
+    ],
+    ["package.json", JSON.stringify({ name: "polyshop", dependencies: { react: "^19.0.0" } })],
+    ["web/pages/Dashboard.tsx", "export function Dashboard() { return 1; }"],
+    ["requirements.txt", "fastapi==0.115.0\n"],
+    ["ml/routers/recommend.py", "def get_recs():\n    return []\n"],
+    ["go-api/go.mod", "module github.com/acme/goapi\nrequire github.com/gin-gonic/gin v1.10.0\n"],
+    [
+      "go-api/handlers/orders_handler.go",
+      'package handlers\nimport "github.com/gin-gonic/gin"\nfunc ListOrders() { return }\n',
+    ],
+    ["rust-engine/Cargo.toml", '[package]\nname = "engine"\n[dependencies]\naxum = "0.7"\n'],
+    [
+      "rust-engine/src/handlers/search_handler.rs",
+      "use axum::Router;\npub fn run_search() -> i32 { return 1; }\n",
+    ],
+  ]);
+
+  const analysis = poly.analyze(files);
+  assert.equal(analysis.index.scope, "polyglot-project");
+  assert.equal(analysis.index.modules.length, 4);
+  const fwIds = analysis.frameworks.map((f) => f.id);
+  for (const expected of ["react", "python", "fastapi", "go", "gin", "rust", "axum"] as const) {
+    assert.ok(fwIds.includes(expected), `Expected framework ${expected}`);
+  }
+  const goMod = analysis.index.modules.find((m) => m.path.endsWith(".go"));
+  const rsMod = analysis.index.modules.find((m) => m.path.endsWith(".rs"));
+  assert.ok(goMod && rsMod);
+  assert.equal(analysis.fileLogic(goMod.id).functions[0]?.name, "ListOrders");
+  assert.equal(analysis.fileLogic(rsMod.id).functions[0]?.name, "run_search");
+});

@@ -45,6 +45,22 @@ export function isPythonManifest(path: string): boolean {
   );
 }
 
+export function isGoSource(path: string): boolean {
+  return /\.go$/i.test(path);
+}
+
+export function isGoManifest(path: string): boolean {
+  return posix.basename(path).toLowerCase() === "go.mod";
+}
+
+export function isRustSource(path: string): boolean {
+  return /\.rs$/i.test(path);
+}
+
+export function isRustManifest(path: string): boolean {
+  return posix.basename(path).toLowerCase() === "cargo.toml";
+}
+
 export function isProjectConfig(path: string): boolean {
   return /^(?:[tj]sconfig(?:\.[\w.-]+)?|[\w.-]+\.tsconfig)\.json$/.test(posix.basename(path));
 }

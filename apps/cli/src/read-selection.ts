@@ -3,10 +3,14 @@ import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readSync } from
 import { join } from "node:path";
 import {
   AnalysisInputError,
+  isGoManifest,
+  isGoSource,
   isJavaScriptSource,
   isProjectInput,
   isPythonManifest,
   isPythonSource,
+  isRustManifest,
+  isRustSource,
   maxSourceBytes,
   projectLimits,
   validateSelection,
@@ -72,9 +76,11 @@ const excluded = new Set([
   "venv",
   "env",
   "site-packages",
+  "target",
+  "vendor",
 ]);
 
-export function projectPaths(root = ".", includeJs = false, includePython = false): string[] {
+export function projectPaths(root = ".", includeJs = false, includePolyglot = false): string[] {
   const paths: string[] = [];
   let entries = 0;
   function walk(directory: string, depth: number) {
@@ -92,7 +98,13 @@ export function projectPaths(root = ".", includeJs = false, includePython = fals
       } else if (
         isProjectInput(path) ||
         (includeJs && isJavaScriptSource(path)) ||
-        (includePython && (isPythonSource(path) || isPythonManifest(path)))
+        (includePolyglot &&
+          (isPythonSource(path) ||
+            isPythonManifest(path) ||
+            isGoSource(path) ||
+            isGoManifest(path) ||
+            isRustSource(path) ||
+            isRustManifest(path)))
       ) {
         if (paths.length >= projectLimits.files)
           throw new AnalysisInputError("Project file limit exceeded.");

@@ -95,6 +95,8 @@ export function fileExtBadge(path: string): { readonly label: string; readonly c
   if (/\.jsx$/i.test(path)) return { label: "JSX", cls: "ts ext-jsx" };
   if (/\.[cm]?js$/i.test(path)) return { label: "JS", cls: "ts ext-js" };
   if (/\.py$/i.test(path)) return { label: "PY", cls: "ts ext-py" };
+  if (/\.go$/i.test(path)) return { label: "GO", cls: "ts ext-go" };
+  if (/\.rs$/i.test(path)) return { label: "RS", cls: "ts ext-rs" };
   return { label: "TS", cls: "ts" };
 }
 

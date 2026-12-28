@@ -69,6 +69,12 @@ export {
   type FrameworkModuleHint,
 } from "./frameworks.js";
 export {
+  analyzeGoProject,
+  buildGoFileLogic,
+  extractGoManifestDeps,
+  extractGoManifestInfo,
+} from "./go.js";
+export {
   type BoundaryRule,
   type BoundaryViolation,
   defaultScopeForPath,
@@ -145,6 +151,11 @@ export {
   recommendMoveTargets,
   simulateFolderRefactor,
 } from "./refactor.js";
+export {
+  analyzeRustProject,
+  buildRustFileLogic,
+  extractRustManifestDeps,
+} from "./rust.js";
 export {
   compareExecutions,
   cpuCostUsd,

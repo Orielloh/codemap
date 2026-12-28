@@ -328,6 +328,12 @@
   .ts.ext-py {
     color: #0b8062;
   }
+  .ts.ext-go {
+    color: #0284a8;
+  }
+  .ts.ext-rs {
+    color: #c2410c;
+  }
   .label,
   #revision,
   #repo {

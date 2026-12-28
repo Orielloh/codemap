@@ -170,7 +170,9 @@ export function explainLogicNode(node: LogicNode, params?: readonly string[]): P
       };
     case "call": {
       const assignCall =
-        /^(?:(?:const|let|var)\s+)?([A-Za-z0-9_.[\]]+)\s*=\s*([A-Za-z0-9_$.]+)\s*\(/.exec(expr);
+        /^(?:(?:const|let|var)\s+(?:mut\s+)?)?([A-Za-z0-9_.[\]]+)\s*:?=\s*([A-Za-z0-9_$:.]+)\s*\(/.exec(
+          expr,
+        );
       if (assignCall?.[1] && assignCall[2]) {
         return {
           headline: `Compute ${assignCall[1]} using ${assignCall[2]}()`,
@@ -207,8 +209,8 @@ export function explainLogicNode(node: LogicNode, params?: readonly string[]): P
     }
     case "throw": {
       const msg = expr
-        .replace(/^(?:throw|raise)\s+(?:new\s+)?[A-Za-z0-9_.]+\s*\(?/, "")
-        .replace(/\)$/, "")
+        .replace(/^(?:(?:throw|raise)\s+(?:new\s+)?|(?:return\s+)?)(?:[A-Za-z0-9_.!]+)\s*\(?/, "")
+        .replace(/\)+$/, "")
         .trim();
       return {
         headline: msg ? `Stop with error: ${msg}` : `Stop with error (${expr})`,

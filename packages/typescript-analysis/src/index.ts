@@ -41,11 +41,15 @@ export {
   verifyImplementation,
 } from "./implementation.js";
 export {
+  isGoManifest,
+  isGoSource,
   isJavaScriptSource,
   isPortableSegment,
   isProjectInput,
   isPythonManifest,
   isPythonSource,
+  isRustManifest,
+  isRustSource,
   projectLimits,
 } from "./input.js";
 export { PolyglotProject } from "./polyglot.js";

@@ -3,13 +3,17 @@ import { test } from "node:test";
 import {
   analyzeArchitectureIntent,
   analyzeFolderBoundaries,
+  analyzeGoProject,
   analyzePythonProject,
+  analyzeRustProject,
   answerMapQuestion,
   buildFeatureEvolution,
   buildFeatureMap,
+  buildGoFileLogic,
   buildLogicDiagram,
   buildPythonFileLogic,
   buildRepoTour,
+  buildRustFileLogic,
   createSnapshot,
   type DependencyDeclaration,
   detectFrameworks,
@@ -20,7 +24,9 @@ import {
   exportArchitectureMarkdown,
   exportFeatureMarkdown,
   exportLogicMarkdown,
+  extractGoManifestDeps,
   extractPythonManifestDeps,
+  extractRustManifestDeps,
   formatCodemapPolicyJson,
   formatRefactorBrief,
   type LogicNode,
@@ -1251,4 +1257,106 @@ test("evaluateGuardrails, suggestStarterGuardrails, formatCodemapPolicyJson, and
   assert.equal(policyJson.version, 1);
   assert.equal(policyJson.boundaries[0]?.from, "apps/web/src/ui");
   assert.equal(policyJson.boundaries[0]?.to, "apps/web/src/db");
+});
+
+test("analyzeGoProject and buildGoFileLogic resolve Go module imports, frameworks, and logic flowcharts", () => {
+  const goFiles = new Map([
+    [
+      "go.mod",
+      "module github.com/acme/orders\n\nrequire (\n\tgithub.com/gin-gonic/gin v1.10.0\n\tgorm.io/gorm v1.25.0\n)\n",
+    ],
+    [
+      "models/order.go",
+      "package models\n\ntype Order struct {\n\tTotal int\n}\n\nfunc NewOrder(total int) Order {\n\treturn Order{Total: total}\n}\n",
+    ],
+    [
+      "services/order_service.go",
+      'package services\n\nimport (\n\t"github.com/acme/orders/models"\n)\n\nfunc CreateOrder(amount int) models.Order {\n\tif amount <= 0 {\n\t\tpanic("invalid amount")\n\t}\n\treturn models.NewOrder(amount)\n}\n',
+    ],
+    [
+      "handlers/checkout_handler.go",
+      'package handlers\n\nimport (\n\t"github.com/gin-gonic/gin"\n\t"github.com/acme/orders/services"\n)\n\nfunc HandleCheckout(amount int) {\n\tservices.CreateOrder(amount)\n}\n',
+    ],
+  ]);
+
+  const index = analyzeGoProject("orders", goFiles);
+  assert.equal(index.scope, "go-project");
+  assert.equal(index.modules.length, 3);
+
+  const model = index.modules.find((m) => m.path === "models/order.go");
+  const svc = index.modules.find((m) => m.path === "services/order_service.go");
+  const handler = index.modules.find((m) => m.path === "handlers/checkout_handler.go");
+  assert.ok(model && svc && handler);
+  assert.equal(svc.dependencies[0]?.target, model.id);
+  assert.equal(handler.dependencies.find((d) => d.target === svc.id)?.target, svc.id);
+  assert.ok(model.exports.some((e) => e.name === "NewOrder"));
+
+  const fw = detectFrameworks(index, extractGoManifestDeps(goFiles));
+  assert.ok(fw.frameworks.some((f) => f.id === "go"));
+  assert.ok(fw.frameworks.some((f) => f.id === "gin"));
+  assert.ok(fw.frameworks.some((f) => f.id === "gorm"));
+  const intent = analyzeArchitectureIntent(index, undefined, fw);
+  const features = discoverPlatformFeatures(index, intent, undefined, fw);
+  assert.ok(features.some((f) => f.title === "Checkout API"));
+
+  const logic = buildGoFileLogic(index, svc, goFiles.get("services/order_service.go") ?? "");
+  const fn = logic.functions[0];
+  assert.ok(fn);
+  assert.equal(fn.name, "CreateOrder");
+  assert.equal(fn.summary.branches, 1);
+  assert.equal(fn.summary.throws, 1);
+  assert.equal(fn.summary.returns, 1);
+  assert.equal(fn.calls[0]?.name, "NewOrder");
+});
+
+test("analyzeRustProject and buildRustFileLogic resolve Rust mod/use paths, frameworks, and logic flowcharts", () => {
+  const rsFiles = new Map([
+    [
+      "Cargo.toml",
+      '[package]\nname = "ledger"\n\n[dependencies]\naxum = "0.7"\ntokio = "1"\nserde = "1"\n',
+    ],
+    [
+      "src/models/entry.rs",
+      "pub struct Entry { pub amount: i64 }\n\npub fn build_entry(amount: i64) -> Entry {\n    Entry { amount }\n}\n",
+    ],
+    [
+      "src/services/ledger_service.rs",
+      'use crate::models::entry::build_entry;\n\npub fn post_entry(amount: i64) -> Result<(), String> {\n    if amount <= 0 {\n        return Err("bad".into());\n    }\n    let _e = build_entry(amount);\n    Ok(())\n}\n',
+    ],
+    [
+      "src/handlers/ledger_handler.rs",
+      "use axum::Router;\nuse crate::services::ledger_service::post_entry;\n\npub fn route_post(amount: i64) {\n    let _ = post_entry(amount);\n}\n",
+    ],
+    ["src/main.rs", "mod models;\nmod services;\nmod handlers;\n\nfn main() {}\n"],
+  ]);
+
+  const index = analyzeRustProject("ledger", rsFiles);
+  assert.equal(index.scope, "rust-project");
+  assert.equal(index.modules.length, 4);
+
+  const model = index.modules.find((m) => m.path === "src/models/entry.rs");
+  const svc = index.modules.find((m) => m.path === "src/services/ledger_service.rs");
+  const handler = index.modules.find((m) => m.path === "src/handlers/ledger_handler.rs");
+  assert.ok(model && svc && handler);
+  assert.equal(svc.dependencies[0]?.target, model.id);
+  assert.equal(handler.dependencies.find((d) => d.target === svc.id)?.target, svc.id);
+  assert.ok(svc.exports.some((e) => e.name === "post_entry"));
+
+  const fw = detectFrameworks(index, extractRustManifestDeps(rsFiles));
+  assert.ok(fw.frameworks.some((f) => f.id === "rust"));
+  assert.ok(fw.frameworks.some((f) => f.id === "axum"));
+  assert.ok(fw.frameworks.some((f) => f.id === "tokio"));
+  assert.ok(fw.frameworks.some((f) => f.id === "serde"));
+  const intent = analyzeArchitectureIntent(index, undefined, fw);
+  const features = discoverPlatformFeatures(index, intent, undefined, fw);
+  assert.ok(features.some((f) => f.title === "Ledger API"));
+
+  const logic = buildRustFileLogic(index, svc, rsFiles.get("src/services/ledger_service.rs") ?? "");
+  const fn = logic.functions[0];
+  assert.ok(fn);
+  assert.equal(fn.name, "post_entry");
+  assert.equal(fn.summary.branches, 1);
+  assert.equal(fn.summary.throws, 1);
+  assert.equal(fn.summary.returns, 1);
+  assert.equal(fn.calls[0]?.name, "build_entry");
 });

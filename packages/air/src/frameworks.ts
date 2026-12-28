@@ -17,7 +17,20 @@ export type FrameworkId =
   | "django"
   | "flask"
   | "sqlalchemy"
-  | "pydantic";
+  | "pydantic"
+  | "go"
+  | "gin"
+  | "echo"
+  | "fiber"
+  | "chi"
+  | "gorm"
+  | "rust"
+  | "axum"
+  | "actix"
+  | "rocket"
+  | "tokio"
+  | "sqlx"
+  | "serde";
 
 export interface DetectedFramework {
   readonly id: FrameworkId;
@@ -45,7 +58,7 @@ function basename(path: string) {
 
 function humanize(segment: string): string {
   const clean = segment
-    .replace(/\.(tsx?|jsx?|mjs|cjs|py)$/i, "")
+    .replace(/\.(tsx?|jsx?|mjs|cjs|py|go|rs)$/i, "")
     .replace(/^\[(\.\.\.)?(.+)\]$/, "$2");
   const words = clean
     .replace(/([a-z])([A-Z])/g, "$1 $2")
@@ -125,6 +138,41 @@ export function detectFrameworks(
     if (deps.has("pydantic") || pyImports.has("pydantic")) add("pydantic", "Pydantic", "data");
   }
 
+  const hasGo = paths.some((p) => /\.go$/i.test(p));
+  if (hasGo) {
+    const goImports = new Set<string>();
+    for (const mod of index.modules) {
+      if (!/\.go$/i.test(mod.path)) continue;
+      for (const dep of mod.dependencies) goImports.add(dep.specifier.toLowerCase());
+    }
+    const hasGoPkg = (needle: string) => [...deps, ...goImports].some((s) => s.includes(needle));
+    add("go", "Go", "language");
+    if (hasGoPkg("gin-gonic/gin")) add("gin", "Gin", "backend");
+    if (hasGoPkg("labstack/echo")) add("echo", "Echo", "backend");
+    if (hasGoPkg("gofiber/fiber")) add("fiber", "Fiber", "backend");
+    if (hasGoPkg("go-chi/chi")) add("chi", "Chi", "backend");
+    if (hasGoPkg("gorm.io/gorm")) add("gorm", "GORM", "data");
+  }
+
+  const hasRust = paths.some((p) => /\.rs$/i.test(p));
+  if (hasRust) {
+    const rsImports = new Set<string>();
+    for (const mod of index.modules) {
+      if (!/\.rs$/i.test(mod.path)) continue;
+      for (const dep of mod.dependencies) {
+        const rootCrate = dep.specifier.split("::")[0]?.toLowerCase();
+        if (rootCrate) rsImports.add(rootCrate);
+      }
+    }
+    add("rust", "Rust", "language");
+    if (deps.has("axum") || rsImports.has("axum")) add("axum", "Axum", "backend");
+    if (deps.has("actix-web") || rsImports.has("actix_web")) add("actix", "Actix", "backend");
+    if (deps.has("rocket") || rsImports.has("rocket")) add("rocket", "Rocket", "backend");
+    if (deps.has("tokio") || rsImports.has("tokio")) add("tokio", "Tokio", "backend");
+    if (deps.has("sqlx") || rsImports.has("sqlx")) add("sqlx", "SQLx", "data");
+    if (deps.has("serde") || rsImports.has("serde")) add("serde", "Serde", "data");
+  }
+
   const moduleHints: Record<string, FrameworkModuleHint> = {};
   const isNext = found.has("nextjs");
   const isReact = found.has("react");
@@ -151,8 +199,115 @@ function classifyModule(
   const path = mod.path;
   const base = basename(path);
   if (/(^|\/)(test|tests|__tests__|spec|specs|benchmarks?)\//i.test(path)) return undefined;
-  if (/\.(test|spec)\.[jt]sx?$/i.test(base) || /^test_.*\.py$|_test\.py$/i.test(base))
+  if (
+    /\.(test|spec)\.[jt]sx?$/i.test(base) ||
+    /^test_.*\.py$|_test\.py$/i.test(base) ||
+    /_test\.go$/i.test(base)
+  )
     return undefined;
+
+  // Go conventions (Gin / Echo / Fiber / net/http / cmd)
+  if (/\.go$/i.test(base)) {
+    if (
+      /(^|\/)(handlers?|routes?|api|http|controllers?)\/.+\.go$/i.test(path) ||
+      /_handler\.go$/i.test(base)
+    ) {
+      const title = `${humanize(base.replace(/_handler(?:\.(?:go|rs))?$/i, ""))} API`;
+      return {
+        framework: "go",
+        roleLabel: "HTTP Handler",
+        featureSurface: true,
+        featureTitle: title,
+        intentPrefix: `Go HTTP handler (${title})`,
+      };
+    }
+    if (/^main\.go$/i.test(base)) {
+      const folder = path.includes("/") ? (path.split("/").at(-2) ?? "Go") : "Go";
+      const title = `${humanize(folder)} Service`;
+      return {
+        framework: "go",
+        roleLabel: "Entry Point",
+        featureSurface: true,
+        featureTitle: title,
+        intentPrefix: `Go executable entry (${path})`,
+      };
+    }
+    if (/(^|\/)(services?|usecases?|domain)\/.+\.go$/i.test(path) || /_service\.go$/i.test(base)) {
+      return {
+        framework: "go",
+        roleLabel: "Service",
+        featureSurface: false,
+        intentPrefix: "Go domain service",
+      };
+    }
+    if (/(^|\/)(models?|store|repo|repository|db|entities)\/.+\.go$/i.test(path)) {
+      return {
+        framework: "gorm",
+        roleLabel: "Data Model",
+        featureSurface: false,
+        intentPrefix: "Go data model & storage",
+      };
+    }
+    return undefined;
+  }
+
+  // Rust conventions (Axum / Actix / Rocket / Cargo crates)
+  if (/\.rs$/i.test(base)) {
+    if (base === "mod.rs") return undefined;
+    if (
+      /(^|\/)(handlers?|routes?|api|endpoints?)\/.+\.rs$/i.test(path) ||
+      /_handler\.rs$/i.test(base)
+    ) {
+      const title = `${humanize(base.replace(/_handler(?:\.(?:go|rs))?$/i, ""))} API`;
+      return {
+        framework: "rust",
+        roleLabel: "API Handler",
+        featureSurface: true,
+        featureTitle: title,
+        intentPrefix: `Rust API handler (${title})`,
+      };
+    }
+    if (/^main\.rs$/i.test(base)) {
+      const folder =
+        path
+          .split("/")
+          .filter((s) => s !== "src")
+          .at(-2) ?? "Rust";
+      const title = `${humanize(folder)} Binary`;
+      return {
+        framework: "rust",
+        roleLabel: "Entry Point",
+        featureSurface: true,
+        featureTitle: title,
+        intentPrefix: `Rust binary entry (${path})`,
+      };
+    }
+    if (/^lib\.rs$/i.test(base)) {
+      return {
+        framework: "rust",
+        roleLabel: "Crate Root",
+        featureSurface: false,
+        intentPrefix: "Rust library crate root",
+      };
+    }
+    if (/(^|\/)(services?|domain|engine)\/.+\.rs$/i.test(path) || /_service\.rs$/i.test(base)) {
+      return {
+        framework: "rust",
+        roleLabel: "Service",
+        featureSurface: false,
+        intentPrefix: "Rust domain service",
+      };
+    }
+    if (/(^|\/)(models?|schema|db|repo|storage)\/.+\.rs$/i.test(path)) {
+      return {
+        framework: "sqlx",
+        roleLabel: "Data Model",
+        featureSurface: false,
+        intentPrefix: "Rust data model & storage",
+      };
+    }
+    return undefined;
+  }
 
   // Python framework conventions (FastAPI / Django / Flask)
   if (/\.py$/i.test(base)) {
@@ -161,7 +316,7 @@ function classifyModule(
       /(^|\/)(routers|routes|endpoints|api)\/.+\.py$/i.test(path) ||
       /_routes?\.py$/i.test(base)
     ) {
-      const title = `${humanize(base.replace(/_routes?$/i, ""))} API`;
+      const title = `${humanize(base.replace(/_routes?(?:\.py)?$/i, ""))} API`;
       return {
         framework: "fastapi",
         roleLabel: "API Route",

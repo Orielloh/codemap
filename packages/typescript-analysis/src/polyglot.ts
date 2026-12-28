@@ -2,22 +2,32 @@ import { createHash } from "node:crypto";
 import {
   analyzeArchitectureIntent,
   analyzeFolderBoundaries,
+  analyzeGoProject,
   analyzePythonProject,
+  analyzeRustProject,
   buildFeatureEvolution,
+  buildGoFileLogic,
   buildPythonFileLogic,
+  buildRustFileLogic,
   detectFrameworks,
   diagnose,
   discoverPlatformFeatures,
+  extractGoManifestDeps,
   extractPythonManifestDeps,
+  extractRustManifestDeps,
   type ProjectIndex,
   type TraceQuery,
 } from "@codemap/air";
 import {
   AnalysisInputError,
+  isGoManifest,
+  isGoSource,
   isJavaScriptSource,
   isProjectInput,
   isPythonManifest,
   isPythonSource,
+  isRustManifest,
+  isRustSource,
   isTypeScriptSource,
   validateRepository,
 } from "./input.js";
@@ -47,8 +57,12 @@ export class PolyglotProject {
     signal?.throwIfAborted();
     const tsFiles = new Map<string, string>();
     const pyFiles = new Map<string, string>();
+    const goFiles = new Map<string, string>();
+    const rsFiles = new Map<string, string>();
     let hasTsCode = false;
     let hasPyCode = false;
+    let hasGoCode = false;
+    let hasRsCode = false;
 
     for (const [path, text] of input) {
       if (isPythonSource(path)) {
@@ -56,6 +70,16 @@ export class PolyglotProject {
         hasPyCode = true;
       } else if (isPythonManifest(path)) {
         pyFiles.set(path, text);
+      } else if (isGoSource(path)) {
+        goFiles.set(path, text);
+        hasGoCode = true;
+      } else if (isGoManifest(path)) {
+        goFiles.set(path, text);
+      } else if (isRustSource(path)) {
+        rsFiles.set(path, text);
+        hasRsCode = true;
+      } else if (isRustManifest(path)) {
+        rsFiles.set(path, text);
       } else if (isProjectInput(path) || isJavaScriptSource(path)) {
         tsFiles.set(path, text);
         if (isTypeScriptSource(path) || isJavaScriptSource(path)) hasTsCode = true;
@@ -63,51 +87,69 @@ export class PolyglotProject {
     }
 
     // Pure TypeScript / JavaScript repository: delegate directly with zero overhead.
-    if (!hasPyCode) {
+    if (!hasPyCode && !hasGoCode && !hasRsCode) {
       this.#tsProject ??= new TypeScriptProject(this.#repository, this.#config);
       return this.#tsProject.analyze(tsFiles, signal);
     }
 
-    const pyConfig = pyFiles.has("pyproject.toml")
-      ? "pyproject.toml"
-      : pyFiles.has("requirements.txt")
-        ? "requirements.txt"
-        : "python";
-    const pyIndex = analyzePythonProject(this.#repository, pyFiles, pyConfig);
-    const pyDeps = extractPythonManifestDeps(pyFiles);
+    const subIndexes: ProjectIndex[] = [];
+    const deps: string[] = [];
+    let tsAnalysis: ReturnType<TypeScriptProject["analyze"]> | undefined;
 
-    // Pure Python repository (no TS/JS sources).
-    if (!hasTsCode) {
-      return this.#buildMergedAnalysis(pyIndex, input, pyDeps, undefined);
+    if (hasTsCode) {
+      this.#tsProject ??= new TypeScriptProject(this.#repository, this.#config);
+      tsAnalysis = this.#tsProject.analyze(tsFiles, signal);
+      subIndexes.push(tsAnalysis.index);
+      deps.push(...tsAnalysis.frameworks.map((f) => f.id));
     }
 
-    // Polyglot repository (both TS/JS and Python in one workspace!).
-    this.#tsProject ??= new TypeScriptProject(this.#repository, this.#config);
-    const tsAnalysis = this.#tsProject.analyze(tsFiles, signal);
-    const tsIndex = tsAnalysis.index;
+    if (hasPyCode) {
+      const pyConfig = pyFiles.has("pyproject.toml")
+        ? "pyproject.toml"
+        : pyFiles.has("requirements.txt")
+          ? "requirements.txt"
+          : "python";
+      subIndexes.push(analyzePythonProject(this.#repository, pyFiles, pyConfig));
+      deps.push(...extractPythonManifestDeps(pyFiles));
+    }
 
-    const hash = createHash("sha256")
-      .update(tsIndex.revision)
-      .update("\0")
-      .update(pyIndex.revision)
-      .digest("hex");
+    if (hasGoCode) {
+      subIndexes.push(analyzeGoProject(this.#repository, goFiles));
+      deps.push(...extractGoManifestDeps(goFiles));
+    }
 
-    const mergedModules = [...tsIndex.modules, ...pyIndex.modules].sort((a, b) =>
-      a.path.localeCompare(b.path),
-    );
+    if (hasRsCode) {
+      subIndexes.push(analyzeRustProject(this.#repository, rsFiles));
+      deps.push(...extractRustManifestDeps(rsFiles));
+    }
+
+    const first = subIndexes[0];
+    if (!first) {
+      this.#tsProject ??= new TypeScriptProject(this.#repository, this.#config);
+      return this.#tsProject.analyze(tsFiles, signal);
+    }
+
+    if (subIndexes.length === 1) {
+      return this.#buildMergedAnalysis(first, input, [...new Set(deps)], tsAnalysis);
+    }
+
+    const hash = createHash("sha256");
+    for (const idx of subIndexes) hash.update(idx.revision).update("\0");
+    const mergedModules = subIndexes
+      .flatMap((idx) => idx.modules)
+      .sort((a, b) => a.path.localeCompare(b.path));
     const mergedIndex: ProjectIndex = {
       schemaVersion: 2,
       scope: "polyglot-project",
       evidence: "static",
       repository: this.#repository,
-      config: tsIndex.config,
-      analyzer: `${tsIndex.analyzer}+${pyIndex.analyzer}`,
-      revision: `sha256:${hash}`,
+      config: first.config,
+      analyzer: subIndexes.map((idx) => idx.analyzer).join("+"),
+      revision: `sha256:${hash.digest("hex")}`,
       modules: mergedModules,
     };
 
-    const allDeps = [...new Set([...tsAnalysis.frameworks.map((f) => f.id), ...pyDeps])];
-    return this.#buildMergedAnalysis(mergedIndex, input, allDeps, tsAnalysis);
+    return this.#buildMergedAnalysis(mergedIndex, input, [...new Set(deps)], tsAnalysis);
   }
 
   #buildMergedAnalysis(
@@ -118,6 +160,8 @@ export class PolyglotProject {
   ) {
     const byId = new Map(index.modules.map((m) => [m.id, m]));
     const pyModIds = new Set(index.modules.filter((m) => isPythonSource(m.path)).map((m) => m.id));
+    const goModIds = new Set(index.modules.filter((m) => isGoSource(m.path)).map((m) => m.id));
+    const rsModIds = new Set(index.modules.filter((m) => isRustSource(m.path)).map((m) => m.id));
     const frameworkContext = detectFrameworks(index, manifestDeps);
     const policyText = sources.get("codemap.json");
     let cachedDiagnostics: ReturnType<typeof diagnose> | undefined;
@@ -217,8 +261,13 @@ export class PolyglotProject {
       const mod = byId.get(moduleId);
       if (!mod) throw new AnalysisInputError("Unknown module.");
       if (pyModIds.has(moduleId)) {
-        const text = sources.get(mod.path) ?? "";
-        return buildPythonFileLogic(index, mod, text);
+        return buildPythonFileLogic(index, mod, sources.get(mod.path) ?? "");
+      }
+      if (goModIds.has(moduleId)) {
+        return buildGoFileLogic(index, mod, sources.get(mod.path) ?? "");
+      }
+      if (rsModIds.has(moduleId)) {
+        return buildRustFileLogic(index, mod, sources.get(mod.path) ?? "");
       }
       if (tsAnalysis) {
         const tsLogic = tsAnalysis.fileLogic(moduleId, signal);

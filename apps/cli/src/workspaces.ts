@@ -326,6 +326,10 @@ export function readWorkspaceProject(workspace: WorkspaceEntry): {
       ? "pyproject.toml"
       : files.has("requirements.txt")
         ? "requirements.txt"
-        : "tsconfig.json",
+        : files.has("go.mod")
+          ? "go.mod"
+          : files.has("Cargo.toml")
+            ? "Cargo.toml"
+            : "tsconfig.json",
   };
 }
