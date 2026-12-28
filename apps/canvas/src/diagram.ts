@@ -129,7 +129,7 @@ export function diagram(actions: Actions) {
     mini.setAttribute("viewBox", `${x - 95} ${y - 85} ${w + 190} ${h + 170}`);
     if (customBounds) {
       for (const item of world.querySelectorAll<HTMLElement>(
-        ".world-region, .fn-card, .logic-node, .feature-stage",
+        ".world-region, .fn-card, .logic-node, .feature-stage, .build-node",
       )) {
         const ix = Number.parseFloat(item.style.left) || 0;
         const iy = Number.parseFloat(item.style.top) || 0;

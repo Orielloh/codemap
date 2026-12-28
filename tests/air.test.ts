@@ -7,18 +7,23 @@ import {
   analyzePythonProject,
   analyzeRustProject,
   answerMapQuestion,
+  buildAreaFileOrder,
+  buildFeatureBuildOrder,
   buildFeatureEvolution,
   buildFeatureMap,
+  buildFunctionOrder,
   buildGoFileLogic,
   buildLogicDiagram,
   buildPythonFileLogic,
   buildRepoTour,
   buildRustFileLogic,
+  buildSystemOrder,
   createSnapshot,
   type DependencyDeclaration,
   detectFrameworks,
   diffArchitectures,
   discoverPlatformFeatures,
+  evaluateChallengePick,
   evaluateGuardrails,
   explainLogicNode,
   exportArchitectureMarkdown,
@@ -1359,4 +1364,161 @@ test("analyzeRustProject and buildRustFileLogic resolve Rust mod/use paths, fram
   assert.equal(fn.summary.throws, 1);
   assert.equal(fn.summary.returns, 1);
   assert.equal(fn.calls[0]?.name, "build_entry");
+});
+
+test("3-level build order and evaluateChallengePick sequence areas, files, and functions from ground up", () => {
+  const index: ProjectIndex = {
+    repository: "shop",
+    revision: "rev-bo",
+    analyzer: "test",
+    schemaVersion: 2,
+    scope: "typescript-project",
+    evidence: "static",
+    config: "tsconfig.json",
+    modules: [
+      {
+        id: "module:shop/packages/core/src/types.ts",
+        path: "packages/core/src/types.ts",
+        config: "packages/core/tsconfig.json",
+        length: 40,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [],
+      },
+      {
+        id: "module:shop/packages/core/src/index.ts",
+        path: "packages/core/src/index.ts",
+        config: "packages/core/tsconfig.json",
+        length: 50,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [
+          {
+            id: "d1",
+            kind: "re-export",
+            typeOnly: false,
+            specifier: "./types.js",
+            target: "module:shop/packages/core/src/types.ts",
+            range: { start: 0, end: 20 },
+            bindings: [],
+          },
+        ],
+      },
+      {
+        id: "module:shop/apps/web/src/checkout.ts",
+        path: "apps/web/src/checkout.ts",
+        config: "apps/web/tsconfig.json",
+        length: 70,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [
+          {
+            id: "d2",
+            kind: "import",
+            typeOnly: false,
+            specifier: "@shop/core",
+            target: "module:shop/packages/core/src/index.ts",
+            range: { start: 0, end: 25 },
+            bindings: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  const intent = analyzeArchitectureIntent(index);
+
+  // Level 1: System build order -> packages/core before apps/web
+  const sys = buildSystemOrder(index, intent);
+  assert.deepEqual(
+    sys.steps.map((s) => s.id),
+    ["packages/core", "apps/web"],
+  );
+  assert.equal(sys.steps[0]?.layer, 0);
+  assert.equal(sys.steps[1]?.layer, 1);
+
+  // Challenge evaluation rejects apps/web before packages/core is built, then accepts it after!
+  const premature = evaluateChallengePick(sys, new Set(), "apps/web");
+  assert.equal(premature.ok, false);
+  assert.deepEqual(premature.missingPrerequisites, ["packages/core"]);
+  const validFirst = evaluateChallengePick(sys, new Set(), "packages/core");
+  assert.equal(validFirst.ok, true);
+  const validSecond = evaluateChallengePick(sys, new Set(["packages/core"]), "apps/web");
+  assert.equal(validSecond.ok, true);
+
+  // Level 2: Area file order -> types.ts before index.ts
+  const area = buildAreaFileOrder(index, intent, "packages/core");
+  assert.deepEqual(
+    area.steps.map((s) => s.name),
+    ["types.ts", "index.ts"],
+  );
+
+  // Feature build order -> types.ts -> index.ts -> checkout.ts
+  const feat = buildFeatureBuildOrder(
+    index,
+    intent,
+    "module:shop/apps/web/src/checkout.ts",
+    "Checkout",
+  );
+  assert.deepEqual(
+    feat.steps.map((s) => s.name),
+    ["types.ts", "index.ts", "checkout.ts"],
+  );
+
+  // Level 3: Function build order -> leaf helper before caller
+  const fnOrder = buildFunctionOrder("calc.ts", "module:shop/calc.ts", {
+    repository: "shop",
+    revision: "rev-bo",
+    functions: [
+      {
+        id: "module:shop/calc.ts#run",
+        name: "run",
+        range: { start: 0, end: 20 },
+        params: [],
+        summary: { steps: 3, branches: 0, calls: 1, externalCalls: 0, returns: 1, throws: 0 },
+        calls: [
+          {
+            target: "module:shop/calc.ts#helper",
+            name: "helper",
+            moduleId: "module:shop/calc.ts",
+            modulePath: "calc.ts",
+          },
+        ],
+        externalCalls: [],
+        diagram: {
+          symbol: "module:shop/calc.ts#run",
+          name: "run",
+          params: [],
+          nodes: [],
+          edges: [],
+        },
+      },
+      {
+        id: "module:shop/calc.ts#helper",
+        name: "helper",
+        range: { start: 21, end: 40 },
+        params: [],
+        summary: { steps: 2, branches: 0, calls: 0, externalCalls: 0, returns: 1, throws: 0 },
+        calls: [],
+        externalCalls: [],
+        diagram: {
+          symbol: "module:shop/calc.ts#helper",
+          name: "helper",
+          params: [],
+          nodes: [],
+          edges: [],
+        },
+      },
+    ],
+    internalEdges: [
+      { from: "module:shop/calc.ts#run", to: "module:shop/calc.ts#helper", count: 1 },
+    ],
+  });
+  assert.deepEqual(
+    fnOrder.steps.map((s) => s.name),
+    ["helper()", "run()"],
+  );
 });

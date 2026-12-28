@@ -1,5 +1,17 @@
 import type { AnalysisContext, SourceRange } from "./project.js";
 
+export {
+  type BuildEdge,
+  type BuildLevel,
+  type BuildSequence,
+  type BuildStep,
+  buildAreaFileOrder,
+  buildFeatureBuildOrder,
+  buildFunctionOrder,
+  buildSystemOrder,
+  type ChallengeResult,
+  evaluateChallengePick,
+} from "./build-order.js";
 export type { DiagnosticRule } from "./diagnostic-rules.js";
 export {
   type DiagnosticEvidence,
