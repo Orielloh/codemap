@@ -26,6 +26,7 @@
     <button type="button" id="health" title="Inspect architecture issues" aria-label="Health" aria-pressed="false" disabled><i data-icon="health"></i><span>Health</span></button>
     <button type="button" id="design" aria-label="Draft" title="Sketch architecture changes"><i data-icon="design"></i><span>Draft</span></button>
   </nav>
+  <button type="button" id="export" title="Export SVG, PNG, or Markdown PR brief" aria-label="Export" data-icon="save" disabled></button>
   <button type="button" id="refresh" title="Refresh map" aria-label="Refresh map" data-icon="refresh"></button>
   <button type="button" id="help" title="Shortcuts" aria-label="Shortcuts" data-icon="help"></button>
 </header>
@@ -164,6 +165,15 @@
     </div>
     <div id="repo-status" role="status"></div>
     <div id="repo-recent"></div>
+  </div>
+</dialog>
+<dialog id="export-modal" aria-label="Export architecture">
+  <form method="dialog"><div class="bar"><i data-icon="save"></i><strong>Export &amp; Share</strong><button type="submit" aria-label="Close" data-icon="x"></button></div></form>
+  <div class="export-modal-body">
+    <div id="export-view-label" class="export-view-pill"></div>
+    <div id="export-actions" class="export-actions"></div>
+    <div id="export-status" role="status"></div>
+    <pre id="export-preview"></pre>
   </div>
 </dialog>
 <dialog id="sandbox" aria-label="Architecture draft"></dialog>

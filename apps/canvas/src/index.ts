@@ -1,4 +1,10 @@
 import {
+  discoverPlatformFeatures,
+  exportArchitectureMarkdown,
+  exportFeatureMarkdown,
+  exportLogicMarkdown,
+} from "@codemap/air";
+import {
   type FileLogicData,
   fileLogic,
   functions,
@@ -11,6 +17,7 @@ import { renderFileInternals, renderFunctionLogic, renderWorldMap } from "./deep
 import { type DiveTarget, diagram } from "./diagram.js";
 import { diffPanel } from "./diff-view.js";
 import { button, el, fileButton, get, icon } from "./dom.js";
+import { type ExportContext, exportModal, snapshotWorldSvg } from "./export-view.js";
 import { featurePanel } from "./feature-view.js";
 import {
   basename,
@@ -1042,6 +1049,93 @@ get("entry").onclick = get("trace").onclick = () => openPalette(true);
 get("help").onclick = () => {
   if (shortcuts instanceof HTMLDialogElement) shortcuts.showModal();
 };
+const exporter = exportModal((): ExportContext | undefined => {
+  if (!graph) return undefined;
+  const model = graph;
+  const repoSlug = model.index.repository.replace(/[^a-z0-9_-]+/gi, "-").toLowerCase();
+  const worldEl = get("world");
+
+  // 1. Feature Evolution view
+  const evo = features.active() ? features.currentEvolution() : undefined;
+  if (evo) {
+    const featSlug = evo.title.replace(/[^a-z0-9_-]+/gi, "-").toLowerCase();
+    return {
+      viewLabel: `Feature Evolution: ${evo.title}`,
+      slug: `${repoSlug}-feature-${featSlug}`,
+      markdown: exportFeatureMarkdown(evo),
+      svg: () => snapshotWorldSvg(worldEl, `Feature Map — ${evo.title}`, evo.summary, true),
+    };
+  }
+
+  // 2. Level 4 Function Logic Flowchart
+  const curDepth = depth;
+  if (curDepth.level === "function") {
+    const file = model.files.get(curDepth.fileId);
+    const cached = logicCache.get(`${model.index.revision}:${curDepth.fileId}`);
+    const fn = cached?.functions.find((f) => f.id === curDepth.symbolId);
+    if (file && fn) {
+      return {
+        viewLabel: `Logic Flowchart: ${fn.name}()${plainEnglish ? " · Plain English" : ""}`,
+        slug: `${repoSlug}-logic-${fn.name.toLowerCase()}`,
+        markdown: exportLogicMarkdown(fn.name, file.path, fn.diagram, plainEnglish),
+        svg: () =>
+          snapshotWorldSvg(
+            worldEl,
+            `${fn.name}() — Logic Flowchart`,
+            `${file.path}${plainEnglish ? " · Plain English mode" : ""}`,
+            false,
+          ),
+      };
+    }
+  }
+
+  // 3. Changes Diff mode (PR Architecture Brief!)
+  const activeDiff = changes.active() ? changes.currentDiff() : undefined;
+  const feats = discoverPlatformFeatures(model.index, model.intent);
+  if (activeDiff) {
+    return {
+      viewLabel: `PR Architecture Diff: ${activeDiff.baseLabel} → ${activeDiff.currentLabel}`,
+      slug: `${repoSlug}-diff`,
+      markdown: exportArchitectureMarkdown(
+        model.index,
+        model.intent,
+        model.folders,
+        feats,
+        activeDiff,
+      ),
+      svg: () =>
+        snapshotWorldSvg(
+          worldEl,
+          `${model.index.repository} — Architectural Changes`,
+          `${activeDiff.baseLabel} → ${activeDiff.currentLabel} · ${activeDiff.summary}`,
+          false,
+        ),
+    };
+  }
+
+  // 4. World / Folder / File Internals Map
+  const areaLabel =
+    depth.level === "group"
+      ? `Area: ${model.groups.get(depth.groupKey)?.name ?? depth.groupKey}`
+      : depth.level === "file"
+        ? `File Internals: ${basename(model.files.get(depth.fileId)?.path ?? depth.fileId)}`
+        : worldExpanded
+          ? "All Files World Map"
+          : "World Architecture Map";
+  return {
+    viewLabel: `${model.index.repository} — ${areaLabel}`,
+    slug: `${repoSlug}-architecture`,
+    markdown: exportArchitectureMarkdown(model.index, model.intent, model.folders, feats),
+    svg: () =>
+      snapshotWorldSvg(
+        worldEl,
+        `${model.index.repository} — ${areaLabel}`,
+        `${model.index.modules.length} files · ${model.folders.folderOrder.length} folders`,
+        false,
+      ),
+  };
+});
+get("export").onclick = () => exporter.open();
 if (query instanceof HTMLInputElement) {
   query.oninput = search;
   query.onkeydown = (e) => {
@@ -1147,6 +1241,7 @@ async function update(force = false) {
       features.close();
       investigation.close();
       health.close();
+      get("export").removeAttribute("disabled");
       get("guide").removeAttribute("disabled");
       get("changes").removeAttribute("disabled");
       get("features").removeAttribute("disabled");

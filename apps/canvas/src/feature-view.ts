@@ -588,6 +588,7 @@ export function featurePanel(actions: FeaturePanelActions) {
     open,
     close,
     active: () => openState,
+    currentEvolution: () => activeEvo,
     clearCache() {
       catalog = undefined;
     },

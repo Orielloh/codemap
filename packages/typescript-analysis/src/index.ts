@@ -5,10 +5,14 @@ export {
   type ArchitectureDiff,
   diffArchitectures,
   type ExecutionEvent,
+  exportArchitectureMarkdown,
+  exportFeatureMarkdown,
+  exportLogicMarkdown,
   formatRefactorBrief,
   type MoveProposal,
   type RefactorPlan,
   recommendMoveTargets,
+  renderArchitectureSvg,
   simulateFolderRefactor,
 } from "@codemap/air";
 export { prepareExecution } from "./execution.js";

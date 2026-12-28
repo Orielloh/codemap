@@ -33,6 +33,12 @@ export {
   readExecution,
 } from "./execution.js";
 export {
+  exportArchitectureMarkdown,
+  exportFeatureMarkdown,
+  exportLogicMarkdown,
+  renderArchitectureSvg,
+} from "./export.js";
+export {
   buildFeatureEvolution,
   buildFeatureMap,
   discoverPlatformFeatures,

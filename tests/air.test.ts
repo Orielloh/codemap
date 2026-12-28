@@ -16,11 +16,15 @@ import {
   diffArchitectures,
   discoverPlatformFeatures,
   explainLogicNode,
+  exportArchitectureMarkdown,
+  exportFeatureMarkdown,
+  exportLogicMarkdown,
   extractPythonManifestDeps,
   formatRefactorBrief,
   type LogicNode,
   type ProjectIndex,
   recommendMoveTargets,
+  renderArchitectureSvg,
   type Step,
   simulateFolderRefactor,
 } from "@codemap/air";
@@ -1073,4 +1077,58 @@ test("recommendMoveTargets and simulateFolderRefactor compute cohesion gains, ex
       r.targetId === "module:shop/src/auth/tax.ts",
   );
   assert.equal(invToTax?.newSpecifier, "./tax.js");
+});
+
+test("exportArchitectureMarkdown, exportFeatureMarkdown, exportLogicMarkdown, and renderArchitectureSvg produce valid shareable outputs", () => {
+  const pyFiles = new Map([
+    ["requirements.txt", "fastapi==0.115.0\n"],
+    ["backend/models/invoice.py", "def make_invoice(total):\n    return {'total': total}\n"],
+    [
+      "backend/services/billing_service.py",
+      "from ..models.invoice import make_invoice\n\ndef charge_order(amount):\n    if amount <= 0:\n        raise ValueError('bad')\n    return make_invoice(amount)\n",
+    ],
+    [
+      "backend/routers/billing.py",
+      "from fastapi import APIRouter\nfrom backend.services.billing_service import charge_order\n\ndef post_checkout(amount):\n    return charge_order(amount)\n",
+    ],
+  ]);
+
+  const index = analyzePythonProject("pyshop", pyFiles, "requirements.txt");
+  const fw = detectFrameworks(index, extractPythonManifestDeps(pyFiles));
+  const intent = analyzeArchitectureIntent(index, undefined, fw);
+  const folders = analyzeFolderBoundaries(index, intent);
+  const features = discoverPlatformFeatures(index, intent, undefined, fw);
+
+  const md = exportArchitectureMarkdown(index, intent, folders, features);
+  assert.match(md, /# Architecture Overview — pyshop/);
+  assert.match(md, /```mermaid\nflowchart LR/);
+  assert.match(md, /## Folder Boundaries & Cohesion/);
+  assert.match(md, /Billing API/);
+
+  const billingFeat = features.find((f) => f.title === "Billing API");
+  assert.ok(billingFeat);
+  const evo = buildFeatureEvolution(index, billingFeat.moduleId, intent, billingFeat.title);
+  const featMd = exportFeatureMarkdown(evo);
+  assert.match(featMd, /# Feature Map — Billing API/);
+  assert.match(featMd, /subgraph/);
+  assert.match(featMd, /Final Feature/);
+
+  const svc = index.modules.find((m) => m.path === "backend/services/billing_service.py");
+  assert.ok(svc);
+  const logic = buildPythonFileLogic(
+    index,
+    svc,
+    pyFiles.get("backend/services/billing_service.py") ?? "",
+  );
+  const chargeFn = logic.functions[0];
+  assert.ok(chargeFn);
+  const plainLogicMd = exportLogicMarkdown(chargeFn.name, svc.path, chargeFn.diagram, true);
+  assert.match(plainLogicMd, /# Logic Flowchart — charge_order\(\)/);
+  assert.match(plainLogicMd, /Check if amount is zero or negative/);
+  assert.match(plainLogicMd, /If true/);
+
+  const svgText = renderArchitectureSvg(index, intent, folders);
+  assert.match(svgText, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(svgText, /pyshop — Architecture Map/);
+  assert.match(svgText, /<\/svg>$/);
 });

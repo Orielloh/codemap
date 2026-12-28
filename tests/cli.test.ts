@@ -113,3 +113,22 @@ test("diagnostics publishes linked evidence and fails CI only for a required mat
   assert.equal(failed.stdout, "");
   assert.match(failed.stderr, /codemap\.json/);
 });
+
+test("report emits shareable Markdown with Mermaid and standalone vector SVG", (t) => {
+  const root = workspace(t);
+  writeFileSync(join(root, "tsconfig.json"), "{}");
+  writeFileSync(join(root, "util.ts"), "export const sum = (a: number, b: number) => a + b;\n");
+  writeFileSync(
+    join(root, "app.ts"),
+    "import { sum } from './util.js';\nexport const run = () => sum(2, 3);\n",
+  );
+  const mdRes = run(root, "--report", "demo");
+  assert.equal(mdRes.status, 0, mdRes.stderr);
+  assert.match(mdRes.stdout, /# Architecture Overview — demo/);
+  assert.match(mdRes.stdout, /```mermaid\nflowchart LR/);
+
+  const svgRes = run(root, "--report", "demo", "--svg");
+  assert.equal(svgRes.status, 0, svgRes.stderr);
+  assert.match(svgRes.stdout, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(svgRes.stdout, /demo — Architecture Map/);
+});

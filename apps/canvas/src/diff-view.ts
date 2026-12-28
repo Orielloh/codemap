@@ -305,6 +305,7 @@ export function diffPanel(actions: DiffPanelActions) {
     open,
     close,
     active: () => isOpen,
+    currentDiff: () => currentDiff,
     refreshOverlay: emitOverlay,
     hasRefs: () => !!refsData?.available,
   };
