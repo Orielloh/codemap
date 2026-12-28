@@ -35,11 +35,11 @@ Usage:
   codemap --help | --version                            Show help or version
 
 Examples:
-  npx codemap                                           Map the current folder in your browser
-  npx codemap https://github.com/owner/repo             Clone & map a public GitHub repository
-  npx codemap --blueprint ./my-new-app                  Design a greenfield system before coding
-  npx codemap mcp                                       Connect Claude Code, Cursor, or Codex via MCP
-  npx codemap report --diff HEAD~1                      Generate a PR architecture diff brief
+  npx codemap-dev                                       Map the current folder in your browser
+  npx codemap-dev https://github.com/owner/repo         Clone & map a public GitHub repository
+  npx codemap-dev --blueprint ./my-new-app              Design a greenfield system before coding
+  npx codemap-dev mcp                                   Connect Claude Code, Cursor, or Codex via MCP
+  npx codemap-dev report --diff HEAD~1                  Generate a PR architecture diff brief
 `;
 
 function runScript(

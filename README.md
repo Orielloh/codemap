@@ -2,7 +2,7 @@
 
 **Google Maps for code.** A local-first, deterministic spatial architecture environment for engineers and AI coding agents.
 
-**[Try the Live Interactive Demo →](https://codemap.codemap-f74.workers.dev)** *(zero install — explore a polyglot TypeScript/Python/Go/Rust SaaS repo and CodeMap's own 111-file monorepo)*
+**[Try the Live Interactive Demo →](https://codemap.codemap-f74.workers.dev)** _(zero install — explore a polyglot TypeScript/Python/Go/Rust SaaS repo and CodeMap's own 111-file monorepo)_
 
 CodeMap turns any **TypeScript, JavaScript, Python, Go, or Rust** repository into an interactive, multi-level visual map — from a 10,000-foot system overview all the way down to computer logic flowcharts translated into plain English. Zero telemetry, zero cloud uploads, zero AI hallucinations.
 
@@ -14,14 +14,14 @@ Requires **Node.js 20.11+** (works on Node 20 LTS, 22 LTS, and 24 LTS).
 
 ```sh
 # Map the current directory in your browser
-npx codemap
+npx codemap-dev
 
 # Map any local folder or public GitHub repository
-npx codemap ./path/to/repo
-npx codemap https://github.com/owner/repo
+npx codemap-dev ./path/to/repo
+npx codemap-dev https://github.com/owner/repo
 
 # Start a brand-new greenfield architecture from an empty folder
-npx codemap --blueprint ./my-new-app
+npx codemap-dev --blueprint ./my-new-app
 ```
 
 CodeMap starts a local loopback server on `http://127.0.0.1:4173/` (automatically picking the next free port if busy) and opens your browser. Your source files never leave your machine.
@@ -61,7 +61,7 @@ Add to your agent's MCP config:
   "mcpServers": {
     "codemap": {
       "command": "npx",
-      "args": ["-y", "codemap", "mcp"]
+      "args": ["-y", "codemap-dev", "mcp"]
     }
   }
 }
@@ -88,19 +88,19 @@ Add to your agent's MCP config:
 
 ```sh
 # Print Markdown/Mermaid PR architecture diff report
-npx codemap report --diff HEAD~1
+npx codemap-dev report --diff HEAD~1
 
 # Export standalone architecture SVG diagram
-npx codemap report --svg > architecture.svg
+npx codemap-dev report --svg > architecture.svg
 
 # Enforce boundary guardrails & diagnostics in CI (exits 2 on required violations)
-npx codemap check
+npx codemap-dev check
 
 # Verify implementation against codemap.blueprint.json in CI (exits 2 on rule violations)
-npx codemap verify-blueprint
+npx codemap-dev verify-blueprint
 
 # Enforce guardrails locally on every git push (no CI billing required!)
-npx codemap hooks install
+npx codemap-dev hooks install
 ```
 
 ---

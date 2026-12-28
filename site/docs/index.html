@@ -30,7 +30,7 @@
         <a href="../llms.txt">llms.txt</a>
       </nav>
       <div class="nav-actions">
-        <button type="button" class="nav-cmd" data-copy-text="npx codemap">$ npx codemap</button>
+        <button type="button" class="nav-cmd" data-copy-text="npx codemap-dev">$ npx codemap-dev</button>
         <a class="nav-demo" href="../app/">Open Demo →</a>
       </div>
     </div>
@@ -68,14 +68,14 @@
         <div class="code-block">
           <button type="button" class="copy-btn" data-copy="doc-qs">Copy</button>
           <pre id="doc-qs"># Map the current folder
-npx codemap
+npx codemap-dev
 
 # Map a local directory or public GitHub repository
-npx codemap ./path/to/repo
-npx codemap https://github.com/owner/repo
+npx codemap-dev ./path/to/repo
+npx codemap-dev https://github.com/owner/repo
 
 # Start Greenfield Blueprint Studio on an empty folder
-npx codemap --blueprint ./my-new-app</pre>
+npx codemap-dev --blueprint ./my-new-app</pre>
         </div>
       </section>
 
@@ -109,7 +109,7 @@ npx codemap --blueprint ./my-new-app</pre>
 
       <section id="blueprints" class="docs-section">
         <h2>Greenfield Blueprint Studio</h2>
-        <p>Run <code>npx codemap --blueprint ./new-app</code> to design layers, modules, functions, supply links, and guardrails in portable <code>codemap.blueprint.json</code>.</p>
+        <p>Run <code>npx codemap-dev --blueprint ./new-app</code> to design layers, modules, functions, supply links, and guardrails in portable <code>codemap.blueprint.json</code>.</p>
         <ul>
           <li><strong>Planned:</strong> File not yet created; next unblocked module is highlighted.</li>
           <li><strong>Partial:</strong> File exists with missing planned functions, exports, or supply links.</li>
@@ -123,9 +123,9 @@ npx codemap --blueprint ./my-new-app</pre>
         <p>Define architectural boundaries visually in <strong>Health → Guardrails</strong> and save directly to <code>codemap.json</code>. Enforce rules before every push with zero cloud CI:</p>
         <div class="code-block">
           <button type="button" class="copy-btn" data-copy="doc-hooks">Copy</button>
-          <pre id="doc-hooks">npx codemap hooks install
-npx codemap hooks status
-npx codemap hooks uninstall</pre>
+          <pre id="doc-hooks">npx codemap-dev hooks install
+npx codemap-dev hooks status
+npx codemap-dev hooks uninstall</pre>
         </div>
       </section>
 
@@ -147,7 +147,7 @@ npx codemap hooks uninstall</pre>
           <div class="tab-panel" data-panel="doc-claude">
             <div class="code-block">
               <button type="button" class="copy-btn" data-copy="doc-claude-cmd">Copy</button>
-              <pre id="doc-claude-cmd">claude mcp add codemap -- npx -y codemap mcp</pre>
+              <pre id="doc-claude-cmd">claude mcp add codemap -- npx -y codemap-dev mcp</pre>
             </div>
           </div>
           <div class="tab-panel" data-panel="doc-mcp-json" hidden>
@@ -157,7 +157,7 @@ npx codemap hooks uninstall</pre>
   "mcpServers": {
     "codemap": {
       "command": "npx",
-      "args": ["-y", "codemap", "mcp"]
+      "args": ["-y", "codemap-dev", "mcp"]
     }
   }
 }</pre>

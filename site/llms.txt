@@ -10,34 +10,34 @@
 
 ```sh
 # Open live visual architecture map for current directory
-npx codemap
+npx codemap-dev
 
 # Map a specific local directory or public GitHub repository
-npx codemap ./path/to/repo
-npx codemap https://github.com/owner/repo
+npx codemap-dev ./path/to/repo
+npx codemap-dev https://github.com/owner/repo
 
 # Start Greenfield Blueprint Studio on an empty or existing folder
-npx codemap --blueprint ./my-new-app
+npx codemap-dev --blueprint ./my-new-app
 
 # Run architectural guardrail checks in CI or locally (exits 2 on violations)
-npx codemap check
+npx codemap-dev check
 
 # Verify real code against codemap.blueprint.json (exits 2 on rule violations)
-npx codemap verify-blueprint
+npx codemap-dev verify-blueprint
 
 # Print Markdown/Mermaid PR architecture diff report or standalone SVG
-npx codemap report --diff HEAD~1
-npx codemap report --svg > architecture.svg
+npx codemap-dev report --diff HEAD~1
+npx codemap-dev report --svg > architecture.svg
 
 # Install local git pre-push guardrail hook (no CI platform required)
-npx codemap hooks install
+npx codemap-dev hooks install
 ```
 
 ## Connect CodeMap MCP Server
 
 ### Claude Code
 ```sh
-claude mcp add codemap -- npx -y codemap mcp
+claude mcp add codemap -- npx -y codemap-dev mcp
 ```
 
 ### Cursor / Codex / Windsurf / Antigravity (`mcp.json`)
@@ -46,7 +46,7 @@ claude mcp add codemap -- npx -y codemap mcp
   "mcpServers": {
     "codemap": {
       "command": "npx",
-      "args": ["-y", "codemap", "mcp"]
+      "args": ["-y", "codemap-dev", "mcp"]
     }
   }
 }

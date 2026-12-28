@@ -119,16 +119,18 @@ for (const doc of ["README.md", "LICENSE"]) {
 // 6. Write publishable npm package.json
 const tsVersion = readTypeScriptVersion();
 const pkg = {
-  name: "codemap",
+  name: "codemap-dev",
   version,
   description:
     "Google Maps for code — local-first, deterministic architecture maps, plain-English logic flowcharts, interactive reconstruction, greenfield blueprints, and MCP server for AI coding agents.",
+  homepage: "https://codemap.codemap-f74.workers.dev/",
   license: "MIT",
   type: "module",
   engines: {
     node: ">=20.11.0",
   },
   bin: {
+    "codemap-dev": "./dist/cli.js",
     codemap: "./dist/cli.js",
   },
   files: ["dist", "README.md", "LICENSE"],
