@@ -19,11 +19,13 @@
   <button type="button" id="search" aria-label="Search files, functions, or types"><i data-icon="search"></i><span class="search-placeholder">Search files, functions, or types</span><kbd>Ctrl K</kbd></button>
   <span id="status" role="status">Indexing</span>
   <nav class="header-modes" aria-label="Workspace modes">
+    <button type="button" id="mode-map" title="Return to the main architecture map" aria-pressed="true"><i data-icon="map"></i><span>Map</span></button>
     <button type="button" id="guide" title="Interactive tour and plain-English guide" aria-pressed="false" disabled><i data-icon="guide"></i><span>Guide</span></button>
-    <button type="button" id="features" title="Map an end-to-end feature across the architecture" aria-pressed="false" disabled><i data-icon="compass"></i><span>Features</span></button>
     <button type="button" id="changes" title="Compare architectural changes against git history" aria-pressed="false" disabled><i data-icon="diff"></i><span>Changes</span></button>
     <button type="button" id="trace" title="Trace how a function runs" aria-pressed="false" disabled><i data-icon="trace"></i><span>Trace</span></button>
     <button type="button" id="health" title="Inspect architecture issues" aria-label="Health" aria-pressed="false" disabled><i data-icon="health"></i><span>Health</span></button>
+    <span class="header-modes-sep" aria-hidden="true"></span>
+    <button type="button" id="features" title="Map an end-to-end feature across the architecture" aria-pressed="false" disabled><i data-icon="compass"></i><span>Features</span></button>
     <button type="button" id="build" title="Reconstruct architecture from scratch or design a new blueprint" aria-pressed="false" disabled><i data-icon="design"></i><span>Build</span></button>
   </nav>
   <button type="button" id="export" title="Export SVG, PNG, or Markdown PR brief" aria-label="Export" data-icon="save" disabled></button>
@@ -116,6 +118,7 @@
     <nav id="tree" aria-label="Project files"></nav>
   </aside>
   <section id="workspace" aria-label="Architecture workspace">
+    <div id="viewport-progress" role="progressbar" aria-label="Loading view" hidden></div>
     <div id="viewport" role="application" aria-label="Code map. Arrow keys pan, plus and minus zoom, F fits the map.">
       <div id="world"></div>
     </div>

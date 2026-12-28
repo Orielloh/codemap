@@ -89,7 +89,13 @@ export function startCanvas(options: CanvasStartOptions = {}) {
         diagnostics?: string;
         features?: string;
         seams?: string;
+        seamReport?: ReturnType<typeof analyzeRuntimeSeams>;
         capabilities?: string;
+        capabilityList?: ReturnType<typeof discoverProductCapabilities>;
+        capabilityMaps: Map<string, string>;
+        featureEvolutions: Map<string, string>;
+        fileLogics: Map<string, string>;
+        diffRefs?: string;
         gitOverlays?: string;
         diffs: Map<string, string>;
         sources: Map<string, string>;
@@ -174,6 +180,9 @@ export function startCanvas(options: CanvasStartOptions = {}) {
       stamp,
       revision: index.revision,
       json: JSON.stringify(index),
+      capabilityMaps: new Map(),
+      featureEvolutions: new Map(),
+      fileLogics: new Map(),
       diffs: new Map(),
       sources,
       sourceByPath,
@@ -516,11 +525,8 @@ export function startCanvas(options: CanvasStartOptions = {}) {
           return send(200, current.diagnostics, "application/json");
         }
         if (path === "/diff-refs") {
-          return send(
-            200,
-            JSON.stringify(listGitDiffRefs(activeWorkspace.rootDir)),
-            "application/json",
-          );
+          current.diffRefs ??= JSON.stringify(listGitDiffRefs(activeWorkspace.rootDir));
+          return send(200, current.diffRefs, "application/json");
         }
         if (path === "/diff") {
           const requestedBase = url.searchParams.get("base");
@@ -563,13 +569,19 @@ export function startCanvas(options: CanvasStartOptions = {}) {
           const title = url.searchParams.get("title");
           if (!moduleId && !entry && !query)
             return send(400, "Expected a module, entry, or query.");
+          const cacheKey = `${moduleId ?? ""}\0${entry ?? ""}\0${query ?? ""}\0${title ?? ""}`;
+          const cached = current.featureEvolutions.get(cacheKey);
+          if (cached) return send(200, cached, "application/json");
           const evo = current.analysis.featureEvolution({
             ...(moduleId ? { moduleId } : {}),
             ...(entry ? { entry } : {}),
             ...(query ? { query } : {}),
             ...(title ? { title } : {}),
           });
-          return send(200, JSON.stringify(evo), "application/json");
+          const payload = JSON.stringify(evo);
+          if (current.featureEvolutions.size >= 64) current.featureEvolutions.clear();
+          current.featureEvolutions.set(cacheKey, payload);
+          return send(200, payload, "application/json");
         }
         if (path === "/feature-map") {
           const entry = url.searchParams.get("entry");
@@ -584,31 +596,37 @@ export function startCanvas(options: CanvasStartOptions = {}) {
           return send(200, JSON.stringify(map), "application/json");
         }
         if (path === "/seams") {
-          current.seams ??= JSON.stringify(
-            analyzeRuntimeSeams(current.analysis.index, current.sourceByPath),
-          );
+          current.seamReport ??= analyzeRuntimeSeams(current.analysis.index, current.sourceByPath);
+          current.seams ??= JSON.stringify(current.seamReport);
           return send(200, current.seams, "application/json");
         }
         if (path === "/capabilities") {
-          current.capabilities ??= JSON.stringify(
-            discoverProductCapabilities(
-              current.analysis.index,
-              current.analysis.intent(),
-              analyzeRuntimeSeams(current.analysis.index, current.sourceByPath),
-            ),
+          current.seamReport ??= analyzeRuntimeSeams(current.analysis.index, current.sourceByPath);
+          current.capabilityList ??= discoverProductCapabilities(
+            current.analysis.index,
+            current.analysis.intent(),
+            current.seamReport,
           );
+          current.capabilities ??= JSON.stringify(current.capabilityList);
           return send(200, current.capabilities, "application/json");
         }
         if (path === "/capability") {
           const capId = url.searchParams.get("id") ?? "";
           const query = url.searchParams.get("query") ?? "";
-          const seamReport = analyzeRuntimeSeams(current.analysis.index, current.sourceByPath);
+          const cacheKey = capId ? `id:${capId}` : `q:${query.trim().toLowerCase()}`;
+          const cached = current.capabilityMaps.get(cacheKey);
+          if (cached) return send(200, cached, "application/json");
+          current.seamReport ??= analyzeRuntimeSeams(current.analysis.index, current.sourceByPath);
           const intent = current.analysis.intent();
           if (capId) {
-            const caps = discoverProductCapabilities(current.analysis.index, intent, seamReport);
-            const hit = caps.find((c) => c.id === capId);
+            current.capabilityList ??= discoverProductCapabilities(
+              current.analysis.index,
+              intent,
+              current.seamReport,
+            );
+            const hit = current.capabilityList.find((c) => c.id === capId);
             if (!hit) return send(404, "Capability not found.");
-            const map = buildCapabilityMap(current.analysis.index, intent, seamReport, {
+            const map = buildCapabilityMap(current.analysis.index, intent, current.seamReport, {
               id: hit.id,
               title: hit.title,
               summary: hit.summary,
@@ -616,14 +634,20 @@ export function startCanvas(options: CanvasStartOptions = {}) {
               moduleIds: hit.moduleIds,
               buildFromScratch: true,
             });
-            return send(200, JSON.stringify(map), "application/json");
+            const payload = JSON.stringify(map);
+            if (current.capabilityMaps.size >= 64) current.capabilityMaps.clear();
+            current.capabilityMaps.set(cacheKey, payload);
+            return send(200, payload, "application/json");
           }
           if (!query.trim()) return send(400, "Expected capability id or query.");
-          const map = buildCustomFeatureStory(current.analysis.index, intent, seamReport, {
+          const map = buildCustomFeatureStory(current.analysis.index, intent, current.seamReport, {
             query,
             buildFromScratch: true,
           });
-          return send(200, JSON.stringify(map), "application/json");
+          const payload = JSON.stringify(map);
+          if (current.capabilityMaps.size >= 64) current.capabilityMaps.clear();
+          current.capabilityMaps.set(cacheKey, payload);
+          return send(200, payload, "application/json");
         }
         if (path === "/git-overlays") {
           current.gitOverlays ??= JSON.stringify(
@@ -636,7 +660,12 @@ export function startCanvas(options: CanvasStartOptions = {}) {
         if (path === "/file-logic") {
           const id = url.searchParams.get("id") ?? "";
           if (!current.sources.has(id)) return send(404, "Module unavailable.");
-          return send(200, JSON.stringify(current.analysis.fileLogic(id)), "application/json");
+          const cached = current.fileLogics.get(id);
+          if (cached) return send(200, cached, "application/json");
+          const payload = JSON.stringify(current.analysis.fileLogic(id));
+          if (current.fileLogics.size >= 128) current.fileLogics.clear();
+          current.fileLogics.set(id, payload);
+          return send(200, payload, "application/json");
         }
         if (path === "/trace") {
           const entry = url.searchParams.get("entry");

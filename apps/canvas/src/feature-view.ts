@@ -16,7 +16,7 @@ import {
   featuresCatalog,
 } from "./data.js";
 import type { DeepBounds } from "./deep-views.js";
-import { button, category, el, get, icon, svg } from "./dom.js";
+import { button, category, el, get, icon, skeletonRows, svg } from "./dom.js";
 import { basename, type Graph } from "./graph.js";
 import { layoutFeatureEvolution, type PlacedEvolutionModule } from "./logic-layout.js";
 
@@ -57,6 +57,8 @@ export function featurePanel(actions: FeaturePanelActions) {
   let storyCardBoxes = new Map<string, { x: number; y: number; w: number; h: number }>();
   let placedModules: readonly PlacedEvolutionModule[] = [];
   let activeIdx = 0;
+  let savedRevision = "";
+  let savedScrollTop = 0;
   let tourTimer: number | undefined;
   let playing = false;
   let req: AbortController | undefined;
@@ -953,13 +955,46 @@ export function featurePanel(actions: FeaturePanelActions) {
     model: Graph,
     initial?: { readonly moduleId: string; readonly title?: string },
   ) {
+    const sameRev = savedRevision === model.index.revision;
     currentModel = model;
+    savedRevision = model.index.revision;
     openState = true;
     panel.hidden = false;
     toggle.setAttribute("aria-pressed", "true");
     workspace.classList.add("feature-mode");
-    statusEl.textContent = "Discovering platform features…";
+
+    // IDE-style instant restore: if returning to Features on the same revision without a new target,
+    // restore the exact feature, build step, sidebar tab, and scroll position in 0ms!
+    if (!initial && sameRev && (activeStory || activeEvo)) {
+      renderSidebar(input instanceof HTMLInputElement ? input.value : "");
+      listEl.scrollTop = savedScrollTop;
+      if (activeStory) {
+        const prevStep = storyBuildCursor;
+        const prevAll = storyShowAll;
+        renderCapabilityStory(activeStory);
+        storyBuildCursor = prevStep;
+        storyShowAll = prevAll;
+        updateStoryVisuals(false);
+      } else if (activeEvo) {
+        const prevIdx = activeIdx;
+        renderEvolution(activeEvo);
+        highlightModule(prevIdx, false);
+      }
+      return;
+    }
+
+    if (!sameRev) {
+      activeStory = undefined;
+      activeEvo = undefined;
+      placedModules = [];
+      savedScrollTop = 0;
+    }
+
+    statusEl.textContent = "Loading features…";
     if (input instanceof HTMLInputElement) input.value = "";
+    if (!capabilities.length && !catalog) {
+      listEl.replaceChildren(skeletonRows(6));
+    }
 
     req?.abort();
     const controller = new AbortController();
@@ -969,7 +1004,9 @@ export function featurePanel(actions: FeaturePanelActions) {
         catalog && catalog.revision === model.index.revision
           ? Promise.resolve(catalog)
           : featuresCatalog(model, controller.signal),
-        capabilitiesCatalog(model, controller.signal).catch(() => []),
+        capabilities.length > 0 && sameRev
+          ? Promise.resolve(capabilities)
+          : capabilitiesCatalog(model, controller.signal).catch(() => []),
       ]);
       if (controller.signal.aborted || !openState) return;
       catalog = data;
@@ -1026,10 +1063,8 @@ export function featurePanel(actions: FeaturePanelActions) {
     if (!openState) return;
     req?.abort();
     stopTour();
+    savedScrollTop = listEl.scrollTop;
     openState = false;
-    activeEvo = undefined;
-    activeStory = undefined;
-    placedModules = [];
     panel.hidden = true;
     tourBar.hidden = true;
     toggle.setAttribute("aria-pressed", "false");
@@ -1066,6 +1101,11 @@ export function featurePanel(actions: FeaturePanelActions) {
     active: () => openState,
     currentEvolution: () => activeEvo,
     clearCache() {
+      savedRevision = "";
+      savedScrollTop = 0;
+      activeEvo = undefined;
+      activeStory = undefined;
+      placedModules = [];
       catalog = undefined;
       capabilities = [];
     },

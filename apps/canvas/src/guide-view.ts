@@ -216,20 +216,26 @@ export function guidePanel(actions: GuidePanelActions) {
     applySpotlight(currentAnswer.highlights);
   }
 
+  let savedRevision = "";
   function open(model: Graph) {
+    const sameRev = savedRevision === model.index.revision && !!tour;
     currentModel = model;
+    savedRevision = model.index.revision;
     openState = true;
     panel.hidden = false;
     toggle.setAttribute("aria-pressed", "true");
-    cachedFeatures = discoverPlatformFeatures(model.index, model.intent);
-    tour = buildRepoTour(model.index, model.intent, model.folders, cachedFeatures);
-    stepIndex = 0;
-    currentAnswer = undefined;
-    if (queryInput instanceof HTMLInputElement) queryInput.value = "";
+    if (!sameRev) {
+      cachedFeatures = discoverPlatformFeatures(model.index, model.intent);
+      tour = buildRepoTour(model.index, model.intent, model.folders, cachedFeatures);
+      stepIndex = 0;
+      currentAnswer = undefined;
+      if (queryInput instanceof HTMLInputElement) queryInput.value = "";
+    }
     renderChips();
     renderAnswer();
     renderTour();
-    syncTourSpotlight();
+    if (currentAnswer) applySpotlight(currentAnswer.highlights);
+    else syncTourSpotlight();
   }
 
   function close() {

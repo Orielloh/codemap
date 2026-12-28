@@ -178,6 +178,75 @@
     color: var(--blue);
     box-shadow: 0 1px 2px #1a2d4d14;
   }
+  .header-modes-sep {
+    width: 1px;
+    height: 18px;
+    background: #d5dde9;
+    margin: 0 2px;
+    flex: none;
+  }
+  #viewport-progress {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2.5px;
+    z-index: 30;
+    overflow: hidden;
+    background: #e8f0fe;
+    pointer-events: none;
+  }
+  #viewport-progress::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 38%;
+    background: linear-gradient(90deg, transparent, var(--blue), transparent);
+    animation: viewportShimmer 1.05s ease-in-out infinite;
+  }
+  @keyframes viewportShimmer {
+    0% {
+      transform: translateX(-110%);
+    }
+    100% {
+      transform: translateX(310%);
+    }
+  }
+  .skeleton-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    margin-bottom: 8px;
+    border-radius: 9px;
+    border: 1px solid #e6ecf5;
+    background: #f9fbfe;
+  }
+  .skeleton-line {
+    height: 10px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, #e8eef7 25%, #f3f6fb 50%, #e8eef7 75%);
+    background-size: 200% 100%;
+    animation: skeletonPulse 1.2s ease-in-out infinite;
+  }
+  .skeleton-line.w-60 {
+    width: 60%;
+  }
+  .skeleton-line.w-90 {
+    width: 90%;
+    height: 8px;
+  }
+  @keyframes skeletonPulse {
+    0% {
+      background-position: 200% 0;
+    }
+    100% {
+      background-position: -200% 0;
+    }
+  }
+  .refactor-export-row {
+    flex-wrap: wrap;
+  }
   #search {
     background: #f6f8fb;
     border: 1px solid var(--border);

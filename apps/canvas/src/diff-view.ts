@@ -1,7 +1,7 @@
 import type { ArchitectureDiff, DiffStatus } from "@codemap/air";
 import { architectureDiffQuery, diffRefsQuery, type GitDiffRefs } from "./data.js";
 import type { DiffOverlay } from "./diagram.js";
-import { button, category, el, get, icon } from "./dom.js";
+import { button, category, el, get, icon, skeletonRows } from "./dom.js";
 import { basename, type FlowDirection, type Graph } from "./graph.js";
 
 export interface DiffPanelActions {
@@ -82,6 +82,8 @@ export function diffPanel(actions: DiffPanelActions) {
 
   let isOpen = false;
   let model: Graph | undefined;
+  let savedRevision = "";
+  let savedScrollTop = 0;
   let refsData: GitDiffRefs | undefined;
   let currentDiff: ArchitectureDiff | undefined;
   let statusFilter: "all" | DiffStatus = "all";
@@ -254,7 +256,7 @@ export function diffPanel(actions: DiffPanelActions) {
     const controller = new AbortController();
     req = controller;
     summaryEl.textContent = "Computing architectural diff…";
-    bodyEl.replaceChildren();
+    bodyEl.replaceChildren(skeletonRows(5));
     try {
       const diff = await architectureDiffQuery(model, baseRef, controller.signal);
       if (controller.signal.aborted || !isOpen) return;
@@ -266,19 +268,33 @@ export function diffPanel(actions: DiffPanelActions) {
       if (controller.signal.aborted) return;
       summaryEl.textContent =
         error instanceof Error ? error.message : "Could not compute architectural diff.";
+      bodyEl.replaceChildren();
       actions.onOverlay(undefined);
     }
   }
 
   async function open(nextModel: Graph) {
+    const sameRev = savedRevision === nextModel.index.revision;
     model = nextModel;
+    savedRevision = nextModel.index.revision;
     isOpen = true;
-    statusFilter = "all";
-    focusedId = undefined;
     panel.hidden = false;
     toggle.setAttribute("aria-pressed", "true");
+
+    // Instant IDE-style restore when returning to Changes on the same revision.
+    if (sameRev && currentDiff && refsData) {
+      renderDiff(currentDiff);
+      bodyEl.scrollTop = savedScrollTop;
+      emitOverlay();
+      return;
+    }
+
+    statusFilter = "all";
+    focusedId = undefined;
+    currentDiff = undefined;
+    savedScrollTop = 0;
     summaryEl.textContent = "Reading local git history…";
-    bodyEl.replaceChildren();
+    bodyEl.replaceChildren(skeletonRows(5));
 
     req?.abort();
     const controller = new AbortController();
@@ -300,6 +316,7 @@ export function diffPanel(actions: DiffPanelActions) {
       }
       if (!refs.available || !refs.defaultBase) {
         summaryEl.textContent = "No git commit history available in this folder.";
+        bodyEl.replaceChildren();
         actions.onOverlay(undefined);
         return;
       }
@@ -307,6 +324,7 @@ export function diffPanel(actions: DiffPanelActions) {
     } catch (error) {
       if (controller.signal.aborted) return;
       summaryEl.textContent = error instanceof Error ? error.message : "Git history unavailable.";
+      bodyEl.replaceChildren();
       actions.onOverlay(undefined);
     }
   }
@@ -314,9 +332,8 @@ export function diffPanel(actions: DiffPanelActions) {
   function close() {
     if (!isOpen) return;
     req?.abort();
+    savedScrollTop = bodyEl.scrollTop;
     isOpen = false;
-    currentDiff = undefined;
-    focusedId = undefined;
     panel.hidden = true;
     toggle.setAttribute("aria-pressed", "false");
     actions.onOverlay(undefined);

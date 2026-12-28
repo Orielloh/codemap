@@ -155,24 +155,150 @@ function validIndex(value: unknown): value is ProjectIndex {
   );
 }
 
-export async function request(path: string, params: Record<string, string>, signal: AbortSignal) {
+const cacheableEndpoints = new Set([
+  "capabilities",
+  "capability",
+  "features",
+  "feature-evolution",
+  "feature-map",
+  "file-logic",
+  "diagnostics",
+  "functions",
+  "diff-refs",
+  "diff",
+  "source",
+]);
+
+let cachedRevision = "";
+const responseCache = new Map<string, { readonly body: string; readonly type: string }>();
+const inflightRequests = new Map<
+  string,
+  Promise<{ readonly body: string; readonly type: string }>
+>();
+let activeBusyCount = 0;
+
+function updateProgressBar() {
+  const bar = document.getElementById("viewport-progress");
+  if (bar) bar.hidden = activeBusyCount === 0;
+}
+
+export function clearRevisionCache() {
+  cachedRevision = "";
+  responseCache.clear();
+  inflightRequests.clear();
+}
+
+function cacheKeyFor(path: string, params: Record<string, string>): string | undefined {
+  if (!cacheableEndpoints.has(path)) return undefined;
+  const rev = params["revision"];
+  if (!rev) return undefined;
+  if (cachedRevision && cachedRevision !== rev) {
+    responseCache.clear();
+    inflightRequests.clear();
+  }
+  cachedRevision = rev;
+  const sorted = Object.keys(params)
+    .sort()
+    .map((k) => `${k}=${params[k] ?? ""}`)
+    .join("&");
+  return `${path}?${sorted}`;
+}
+
+export function prewarmLightweight(model: Graph) {
+  if (isStaticDemo()) return;
+  const rev = model.index.revision;
+  const run = () => {
+    if (cachedRevision && cachedRevision !== rev) return;
+    const ctrl = new AbortController();
+    // Quietly warm fast derived caches in the background so first clicks on Features & Trace are instant.
+    void request("capabilities", { revision: rev }, ctrl.signal, { silent: true }).catch(() => {});
+    void request("features", { revision: rev }, ctrl.signal, { silent: true }).catch(() => {});
+    void request("functions", { revision: rev }, ctrl.signal, { silent: true }).catch(() => {});
+  };
+  const win = window as Window & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+  };
+  if (typeof win.requestIdleCallback === "function") {
+    win.requestIdleCallback(run, { timeout: 1200 });
+  } else {
+    window.setTimeout(run, 220);
+  }
+}
+
+export async function request(
+  path: string,
+  params: Record<string, string>,
+  signal: AbortSignal,
+  opts?: { readonly silent?: boolean },
+) {
   if (isStaticDemo()) {
     const response = await demoRequest(path, params);
     if (!response.ok) throw new Error(await response.text());
     return response;
   }
-  const bridge = getMcpBridge();
-  if (bridge) {
-    const response = await bridge.request(path, params, "GET");
-    if (!response.ok) throw new Error(await response.text());
-    return response;
+  const key = cacheKeyFor(path, params);
+  if (key) {
+    const hit = responseCache.get(key);
+    if (hit) {
+      return new Response(hit.body, { status: 200, headers: { "Content-Type": hit.type } });
+    }
+    const existing = inflightRequests.get(key);
+    if (existing) {
+      const done = await existing;
+      if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+      return new Response(done.body, { status: 200, headers: { "Content-Type": done.type } });
+    }
   }
-  const response = await fetch(`/${path}?${new URLSearchParams(params)}`, {
-    headers: { "X-CodeMap": "canvas" },
-    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-  });
-  if (!response.ok) throw new Error(await response.text());
-  return response;
+
+  const showBar = !opts?.silent && path !== "index" && path !== "workspaces";
+  if (showBar) {
+    activeBusyCount += 1;
+    updateProgressBar();
+  }
+
+  const exec = async (): Promise<Response> => {
+    const bridge = getMcpBridge();
+    const response = bridge
+      ? await bridge.request(path, params, "GET")
+      : await fetch(`/${path}?${new URLSearchParams(params)}`, {
+          headers: { "X-CodeMap": "canvas" },
+          signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+        });
+    if (!response.ok) throw new Error(await response.text());
+    if (key && response.status === 200) {
+      const body = await response.text();
+      const type = response.headers.get("Content-Type") ?? "application/json; charset=utf-8";
+      if (responseCache.size >= 160) {
+        const first = responseCache.keys().next().value;
+        if (first) responseCache.delete(first);
+      }
+      responseCache.set(key, { body, type });
+      return new Response(body, { status: 200, headers: { "Content-Type": type } });
+    }
+    return response;
+  };
+
+  try {
+    if (key) {
+      const promise = exec().then(async (res) => ({
+        body: await res.text(),
+        type: res.headers.get("Content-Type") ?? "application/json; charset=utf-8",
+      }));
+      inflightRequests.set(key, promise);
+      try {
+        const done = await promise;
+        return new Response(done.body, { status: 200, headers: { "Content-Type": done.type } });
+      } finally {
+        inflightRequests.delete(key);
+      }
+    }
+    return await exec();
+  } finally {
+    if (showBar) {
+      activeBusyCount = Math.max(0, activeBusyCount - 1);
+      updateProgressBar();
+    }
+  }
 }
 
 export async function load(revision: string, force: boolean, signal: AbortSignal) {

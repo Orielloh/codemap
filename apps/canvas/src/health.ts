@@ -1,4 +1,4 @@
-import { button, el, get } from "./dom.js";
+import { button, el, get, skeletonRows } from "./dom.js";
 import type { FlowDirection, Graph } from "./graph.js";
 import { type GuardrailOverlay, guardrailsView } from "./guardrails-view.js";
 import {
@@ -202,17 +202,16 @@ export function healthPanel(
     pane.classList.toggle("map-open", show);
     results.hidden = !show;
   }
+  let savedScrollTop = 0;
   function close() {
     if (!active()) return;
     request?.abort();
-    model = undefined;
+    savedScrollTop = list.scrollTop;
     pane.hidden = true;
     mapMode(false);
     panel.close();
     highlight(undefined);
     guardrails.clearOverlay();
-    list.replaceChildren();
-    filtersEl.replaceChildren();
     toggle.setAttribute("aria-pressed", "false");
     toggle.focus({ preventScroll: true });
   }
@@ -265,19 +264,28 @@ export function healthPanel(
       readonly prefill?: { readonly from: string; readonly to: string };
     },
   ) {
+    const sameGraph = model?.graph === graph;
     request?.abort();
-    const controller = new AbortController();
-    request = controller;
     pane.hidden = false;
     toggle.setAttribute("aria-pressed", "true");
-    setTab(opts?.tab ?? "issues");
+    get("exit-health").focus();
+
+    // Instant IDE-style restore when returning to Health on the same graph/revision!
+    if (sameGraph && model && !opts?.prefill) {
+      setTab(opts?.tab ?? tab);
+      list.scrollTop = savedScrollTop;
+      return;
+    }
+
+    const controller = new AbortController();
+    request = controller;
+    setTab(opts?.tab ?? (sameGraph ? tab : "issues"));
     if (opts?.prefill) {
       guardrails.load(graph, [], false);
       guardrails.prefill(opts.prefill.from, opts.prefill.to);
     }
-    get("exit-health").focus();
     summary.textContent = "Analyzing the current revision…";
-    list.replaceChildren();
+    list.replaceChildren(skeletonRows(6));
     try {
       const report = await loadDiagnostics(graph, controller.signal);
       if (controller.signal.aborted) return;

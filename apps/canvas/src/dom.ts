@@ -59,6 +59,17 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text
   e.textContent = text;
   return e;
 }
+
+export function skeletonRows(count = 5): DocumentFragment {
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < count; i++) {
+    const row = el("div", "skeleton-card");
+    row.setAttribute("aria-hidden", "true");
+    row.append(el("div", "skeleton-line w-60"), el("div", "skeleton-line w-90"));
+    frag.append(row);
+  }
+  return frag;
+}
 export function svg<K extends keyof SVGElementTagNameMap>(
   tag: K,
   attrs: Record<string, number | string> = {},

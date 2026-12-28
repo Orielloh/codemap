@@ -9,12 +9,14 @@ import {
 } from "@codemap/air";
 import { buildPanel } from "./build-view.js";
 import {
+  clearRevisionCache,
   createBlueprintWorkspace,
   type FileLogicData,
   fileLogic,
   functions,
   load,
   openWorkspace,
+  prewarmLightweight,
   type WorkspaceState,
   workspacesQuery,
 } from "./data.js";
@@ -1529,6 +1531,9 @@ async function update(force = false) {
     message.textContent = "No indexed modules.";
     status.textContent = isStaticDemo() ? "Demo" : "Live";
     status.className = "live";
+    if (graph && graph.index.modules.length > 0) {
+      prewarmLightweight(graph);
+    }
     if (graph && build.active() && build.activeTab() === "blueprint" && !isStaticDemo()) {
       build.pollBlueprint(graph);
     }
@@ -1551,7 +1556,10 @@ async function update(force = false) {
 }
 refresh.onclick = () => {
   if (active) active.abort();
-  else void update(true);
+  else {
+    clearRevisionCache();
+    void update(true);
+  }
 };
 
 const hideTestsBtn = document.getElementById("hide-tests");
@@ -1670,6 +1678,50 @@ const director = agentDirector({
 // Collapse Files sidebar automatically on compact Side Pane widths so the full white map has breathing room.
 if (isMcpApp() && window.innerWidth < 960) {
   get("sidebar").hidden = true;
+}
+
+function syncMapNavPressed() {
+  const mapBtn = document.getElementById("mode-map");
+  if (!mapBtn) return;
+  const anySubMode =
+    guide.active() ||
+    changes.active() ||
+    investigation.active() ||
+    health.active() ||
+    features.active() ||
+    build.active();
+  mapBtn.setAttribute("aria-pressed", String(!anySubMode));
+}
+
+const modeMapBtn = document.getElementById("mode-map");
+if (modeMapBtn) {
+  modeMapBtn.onclick = () => {
+    if (!graph) return;
+    const wasCustom = features.active() || build.active();
+    build.close();
+    refactor.close();
+    guide.close();
+    changes.close();
+    features.close();
+    health.close();
+    investigation.close();
+    panel.close();
+    list = false;
+    if (wasCustom || depth.level !== "world" || worldExpanded) {
+      worldExpanded = false;
+      depth = { level: "world" };
+      page = 0;
+      render(true);
+    }
+    syncMapNavPressed();
+  };
+}
+
+for (const modeId of ["guide", "changes", "trace", "health", "features", "build"]) {
+  new MutationObserver(syncMapNavPressed).observe(get(modeId), {
+    attributes: true,
+    attributeFilter: ["aria-pressed"],
+  });
 }
 
 void update().then(() => {
