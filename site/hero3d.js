@@ -1,12 +1,12 @@
-// Interactive 3D Architectural Blueprint Diorama powered by Three.js
+// Full-Bleed 3D Cartographic Code Atlas powered by Three.js
+// Physically demonstrates CodeMap's 4-altitude zoom: World -> District -> Internals -> Logic
 import * as THREE from "./vendor/three.module.min.js";
 
 const canvas = document.getElementById("hero-3d-canvas");
-const labelLayer = document.getElementById("hero-3d-labels");
-const captionEl = document.getElementById("hero-3d-caption");
-const modeButtons = [...document.querySelectorAll("[data-scene-mode]")];
+const telemetryEl = document.getElementById("hero-telemetry");
+const altButtons = [...document.querySelectorAll("[data-altitude]")];
 
-if (canvas && labelLayer) {
+if (canvas) {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -17,260 +17,331 @@ if (canvas && labelLayer) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
-  camera.position.set(0.15, 6.2, 13.0);
-  camera.lookAt(0.05, 0.1, -0.1);
+  scene.fog = new THREE.FogExp2(0x05070c, 0.032);
 
-  // Clean studio architectural lighting
-  scene.add(new THREE.AmbientLight(0xffffff, 1.35));
-  const keyLight = new THREE.DirectionalLight(0xf0f6ff, 1.45);
-  keyLight.position.set(6, 11, 7);
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 140);
+  camera.position.set(0, 8.6, 15.2);
+
+  // Subtle architectural lighting
+  scene.add(new THREE.AmbientLight(0x94a3b8, 0.8));
+  const keyLight = new THREE.DirectionalLight(0x38bdf8, 1.9);
+  keyLight.position.set(8, 16, 10);
   scene.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(0x265cf5, 0.55);
-  rimLight.position.set(-7, 5, -5);
-  scene.add(rimLight);
+  const backLight = new THREE.DirectionalLight(0x10b981, 1.1);
+  backLight.position.set(-10, 9, -8);
+  scene.add(backLight);
 
   const world = new THREE.Group();
+  world.position.y = -2.05;
   scene.add(world);
 
-  // Subtle blueprint floor grid
-  const grid = new THREE.GridHelper(16, 20, 0xc4d3ea, 0xdfe8f5);
-  grid.position.y = -1.15;
-  world.add(grid);
+  // 1. Cartographic Dot-Matrix Terrain Plane (echoes the dotted blueprint ground)
+  const dotPositions = [];
+  const gridExtent = 18;
+  const step = 0.85;
+  for (let x = -gridExtent; x <= gridExtent; x += step) {
+    for (let z = -gridExtent; z <= gridExtent; z += step) {
+      const dist = Math.hypot(x, z);
+      if (dist > 17.5) continue;
+      dotPositions.push(x, 0, z);
+    }
+  }
+  const terrainGeo = new THREE.BufferGeometry();
+  terrainGeo.setAttribute("position", new THREE.Float32BufferAttribute(dotPositions, 3));
+  const terrainMat = new THREE.PointsMaterial({
+    color: 0x3b82f6,
+    size: 0.065,
+    transparent: true,
+    opacity: 0.34,
+  });
+  world.add(new THREE.Points(terrainGeo, terrainMat));
 
-  // Architectural nodes (Foundations on left -> User Surface on right)
-  const nodes = [
+  // Subtle concentric radar coordinate rings on terrain
+  for (const radius of [4.2, 8.4, 12.8]) {
+    const ringGeo = new THREE.RingGeometry(radius - 0.014, radius + 0.014, 96);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: radius === 4.2 ? 0.14 : 0.07,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.01;
+    world.add(ring);
+  }
+
+  // 2. Four Architectural Folder Districts (Foundation -> Engine -> Services -> Surface)
+  const districts = [
     {
-      id: "types",
-      label: "core/types.ts",
-      layer: "Foundation",
-      langColor: "#265cf5",
-      pos: [-3.35, 0.05, 1.45],
-      size: [1.55, 0.34, 1.0],
-      status: "implemented",
+      id: "core",
+      center: [-6.4, 0, 0.8],
+      w: 3.4,
+      d: 4.8,
+      color: 0x38bdf8,
+      towers: [
+        [-7.1, 1.35, -0.5, 0.85, 0x38bdf8],
+        [-5.7, 1.9, 0.3, 1.0, 0x38bdf8],
+        [-6.6, 0.95, 1.9, 0.72, 0x60a5fa],
+      ],
     },
     {
-      id: "ledger",
-      label: "ledger/balance.rs",
-      layer: "Foundation",
-      langColor: "#d97706",
-      pos: [-3.15, 0.25, -1.75],
-      size: [1.55, 0.34, 1.0],
-      status: "implemented",
-    },
-    {
-      id: "auth",
-      label: "auth/jwt.go",
-      layer: "Services",
-      langColor: "#0284c7",
-      pos: [-0.75, 0.65, -1.7],
-      size: [1.6, 0.38, 1.02],
-      status: "implemented",
-    },
-    {
-      id: "billing",
-      label: "billing/checkout.py",
-      layer: "Services",
-      langColor: "#059669",
-      pos: [-0.75, 0.38, 1.4],
-      size: [1.75, 0.4, 1.05],
-      status: "implemented",
-    },
-    {
-      id: "worker",
-      label: "notify/worker.ts",
-      layer: "Planned",
-      langColor: "#265cf5",
-      pos: [1.55, 0.2, -1.85],
-      size: [1.55, 0.3, 0.98],
-      status: "planned",
+      id: "services",
+      center: [-1.7, 0, -0.6],
+      w: 4.2,
+      d: 5.4,
+      color: 0x3b82f6,
+      towers: [
+        [-2.7, 1.5, -2.0, 0.88, 0x3b82f6],
+        [-1.1, 2.35, -0.5, 1.08, 0x38bdf8],
+        [-2.4, 1.2, 0.9, 0.8, 0x3b82f6],
+        [-0.5, 1.65, 1.1, 0.82, 0x10b981],
+      ],
     },
     {
       id: "api",
-      label: "api/routes.ts",
-      layer: "Interface",
-      langColor: "#265cf5",
-      pos: [1.55, 0.78, 1.25],
-      size: [1.55, 0.38, 1.0],
-      status: "implemented",
+      center: [3.1, 0, 0.5],
+      w: 3.6,
+      d: 4.8,
+      color: 0x60a5fa,
+      towers: [
+        [2.5, 1.55, -0.8, 0.88, 0x60a5fa],
+        [3.8, 2.05, 0.7, 0.96, 0x38bdf8],
+        [2.4, 1.05, 1.8, 0.78, 0xf59e0b],
+      ],
     },
     {
       id: "surface",
-      label: "web/billing/page.ts",
-      layer: "Surface",
-      langColor: "#059669",
-      pos: [3.45, 1.15, -0.15],
-      size: [1.6, 0.42, 1.08],
-      status: "implemented",
+      center: [7.2, 0, -0.4],
+      w: 3.2,
+      d: 4.2,
+      color: 0x10b981,
+      towers: [
+        [6.8, 1.8, -1.2, 0.88, 0x10b981],
+        [7.5, 2.65, 0.4, 1.06, 0x10b981],
+      ],
     },
   ];
 
-  const links = [
-    { from: "types", to: "billing", status: "implemented" },
-    { from: "ledger", to: "billing", status: "implemented" },
-    { from: "ledger", to: "auth", status: "implemented" },
-    { from: "auth", to: "api", status: "implemented" },
-    { from: "billing", to: "api", status: "implemented" },
-    { from: "billing", to: "worker", status: "planned" },
-    { from: "api", to: "surface", status: "implemented" },
-    { from: "types", to: "surface", status: "implemented" },
+  const towerMeshes = [];
+  const districtFrames = [];
+
+  for (const d of districts) {
+    // Glowing district boundary perimeter frame on the ground
+    const hw = d.w / 2;
+    const hd = d.d / 2;
+    const cx = d.center[0];
+    const cz = d.center[2];
+    const pts = [
+      new THREE.Vector3(cx - hw, 0.03, cz - hd),
+      new THREE.Vector3(cx + hw, 0.03, cz - hd),
+      new THREE.Vector3(cx + hw, 0.03, cz + hd),
+      new THREE.Vector3(cx - hw, 0.03, cz + hd),
+      new THREE.Vector3(cx - hw, 0.03, cz - hd),
+    ];
+    const borderGeo = new THREE.BufferGeometry().setFromPoints(pts);
+    const borderMat = new THREE.LineBasicMaterial({
+      color: d.color,
+      transparent: true,
+      opacity: 0.42,
+    });
+    const border = new THREE.Line(borderGeo, borderMat);
+    world.add(border);
+
+    // Subtle translucent district ground pad
+    const padGeo = new THREE.PlaneGeometry(d.w, d.d);
+    const padMat = new THREE.MeshBasicMaterial({
+      color: d.color,
+      transparent: true,
+      opacity: 0.045,
+      side: THREE.DoubleSide,
+    });
+    const pad = new THREE.Mesh(padGeo, padMat);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(cx, 0.015, cz);
+    world.add(pad);
+    districtFrames.push({ id: d.id, borderMat, padMat });
+
+    // Architectural module pillars inside each district
+    for (const [tx, th, tz, footprint, col] of d.towers) {
+      const group = new THREE.Group();
+      group.position.set(tx, 0, tz);
+
+      const boxGeo = new THREE.BoxGeometry(footprint, th, footprint);
+      const boxMat = new THREE.MeshPhysicalMaterial({
+        color: 0x0c1527,
+        emissive: col,
+        emissiveIntensity: 0.14,
+        roughness: 0.28,
+        metalness: 0.3,
+        transparent: true,
+        opacity: 0.92,
+      });
+      const mesh = new THREE.Mesh(boxGeo, boxMat);
+      mesh.position.y = th / 2;
+      group.add(mesh);
+
+      // Luminous wireframe edges on every architectural block
+      const edgeGeo = new THREE.EdgesGeometry(boxGeo);
+      const edgeMat = new THREE.LineBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.62,
+      });
+      const wire = new THREE.LineSegments(edgeGeo, edgeMat);
+      wire.position.y = th / 2;
+      group.add(wire);
+
+      // Crisp illuminated roof cap
+      const capGeo = new THREE.PlaneGeometry(footprint * 0.86, footprint * 0.86);
+      const capMat = new THREE.MeshBasicMaterial({
+        color: col,
+        transparent: true,
+        opacity: 0.34,
+        side: THREE.DoubleSide,
+      });
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.rotation.x = -Math.PI / 2;
+      cap.position.y = th + 0.015;
+      group.add(cap);
+
+      world.add(group);
+      towerMeshes.push({ district: d.id, group, boxMat, edgeMat, baseH: th, phase: tx * 0.5 + tz });
+    }
+  }
+
+  // 3. Sweeping 3D Supply-Flow Arcs + Traveling Energy Pulses (Foundation -> Surface)
+  const arcSpecs = [
+    { from: [-5.7, 1.9, 0.3], to: [-2.7, 1.5, -2.0], color: 0x38bdf8 },
+    { from: [-5.7, 1.9, 0.3], to: [-1.1, 2.35, -0.5], color: 0x38bdf8 },
+    { from: [-6.6, 0.95, 1.9], to: [-2.4, 1.2, 0.9], color: 0x60a5fa },
+    { from: [-7.1, 1.35, -0.5], to: [-1.1, 2.35, -0.5], color: 0x38bdf8 },
+    { from: [-1.1, 2.35, -0.5], to: [2.5, 1.55, -0.8], color: 0x3b82f6 },
+    { from: [-1.1, 2.35, -0.5], to: [3.8, 2.05, 0.7], color: 0x38bdf8 },
+    { from: [-0.5, 1.65, 1.1], to: [3.8, 2.05, 0.7], color: 0x10b981 },
+    { from: [-2.4, 1.2, 0.9], to: [2.4, 1.05, 1.8], color: 0xf59e0b },
+    { from: [2.5, 1.55, -0.8], to: [6.8, 1.8, -1.2], color: 0x10b981 },
+    { from: [3.8, 2.05, 0.7], to: [7.5, 2.65, 0.4], color: 0x10b981 },
+    { from: [-5.7, 1.9, 0.3], to: [7.5, 2.65, 0.4], color: 0x38bdf8 },
   ];
 
-  const nodeMap = new Map();
-  const labelEls = new Map();
-  const hitMeshes = [];
+  const arcs = [];
+  const pulseGeo = new THREE.SphereGeometry(0.085, 12, 12);
 
-  for (const n of nodes) {
-    const group = new THREE.Group();
-    group.position.set(n.pos[0], n.pos[1], n.pos[2]);
+  for (let i = 0; i < arcSpecs.length; i++) {
+    const spec = arcSpecs[i];
+    const start = new THREE.Vector3(spec.from[0], spec.from[1] + 0.06, spec.from[2]);
+    const end = new THREE.Vector3(spec.to[0], spec.to[1] + 0.06, spec.to[2]);
+    const dist = start.distanceTo(end);
+    const mid = start.clone().lerp(end, 0.5);
+    mid.y = Math.max(start.y, end.y) + Math.min(2.6, 0.7 + dist * 0.16);
 
-    const geom = new THREE.BoxGeometry(n.size[0], n.size[1], n.size[2]);
-    const isPlanned = n.status === "planned";
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: isPlanned ? 0xe8f0ff : 0xffffff,
-      roughness: isPlanned ? 0.45 : 0.2,
-      metalness: 0.05,
-      transmission: isPlanned ? 0.35 : 0.06,
+    const curve = new THREE.QuadraticBezierCurve3(start, mid, end);
+    const lineGeo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(44));
+    const lineMat = new THREE.LineBasicMaterial({
+      color: spec.color,
       transparent: true,
-      opacity: isPlanned ? 0.72 : 0.96,
+      opacity: 0.44,
     });
-    const slab = new THREE.Mesh(geom, mat);
-    slab.userData = { nodeId: n.id };
-    group.add(slab);
-    hitMeshes.push(slab);
+    world.add(new THREE.Line(lineGeo, lineMat));
 
-    // Crisp architectural wireframe edge highlight
-    const edges = new THREE.EdgesGeometry(geom);
-    const edgeMat = new THREE.LineBasicMaterial({
-      color: isPlanned ? 0x265cf5 : n.id === "surface" ? 0x059669 : 0x8ea6cf,
-      transparent: true,
-      opacity: isPlanned ? 0.9 : 0.65,
-    });
-    const wireframe = new THREE.LineSegments(edges, edgeMat);
-    group.add(wireframe);
-
-    // Subtle glowing top accent bar
-    const stripGeom = new THREE.BoxGeometry(n.size[0] * 0.88, 0.035, 0.09);
-    const stripMat = new THREE.MeshBasicMaterial({
-      color: isPlanned ? 0x265cf5 : n.id === "surface" ? 0x059669 : 0x3b82f6,
-    });
-    const strip = new THREE.Mesh(stripGeom, stripMat);
-    strip.position.set(0, n.size[1] / 2 + 0.02, n.size[2] / 2 - 0.14);
-    group.add(strip);
-
-    // Pedestal drop-line onto the blueprint floor
-    const pillarPoints = [
-      new THREE.Vector3(0, -n.size[1] / 2, 0),
-      new THREE.Vector3(0, -1.15 - n.pos[1], 0),
-    ];
-    const pillarGeom = new THREE.BufferGeometry().setFromPoints(pillarPoints);
-    const pillarMat = new THREE.LineBasicMaterial({
-      color: 0xc5d4eb,
-      transparent: true,
-      opacity: 0.55,
-    });
-    group.add(new THREE.Line(pillarGeom, pillarMat));
-
-    world.add(group);
-    nodeMap.set(n.id, { def: n, group, slab, mat, edgeMat, baseY: n.pos[1] });
-
-    // Razor-sharp HTML label synced to 3D projection
-    const tag = document.createElement("div");
-    tag.className = `stage-tag${isPlanned ? " planned" : ""}`;
-    const dot = document.createElement("span");
-    dot.className = "lang-dot";
-    dot.style.background = n.langColor;
-    tag.append(dot, document.createTextNode(n.label));
-    labelLayer.append(tag);
-    labelEls.set(n.id, tag);
-  }
-
-  // Curved 3D supply conduits + live traveling energy pulses
-  const conduits = [];
-  const pulseGeom = new THREE.SphereGeometry(0.068, 12, 12);
-
-  for (let i = 0; i < links.length; i++) {
-    const l = links[i];
-    const a = nodeMap.get(l.from);
-    const b = nodeMap.get(l.to);
-    if (!a || !b) continue;
-
-    const start = new THREE.Vector3(
-      a.def.pos[0] + a.def.size[0] / 2 - 0.05,
-      a.def.pos[1],
-      a.def.pos[2],
-    );
-    const end = new THREE.Vector3(
-      b.def.pos[0] - b.def.size[0] / 2 + 0.05,
-      b.def.pos[1],
-      b.def.pos[2],
-    );
-    const midX = (start.x + end.x) / 2;
-    const midY = Math.max(start.y, end.y) + 0.34;
-    const midZ = (start.z + end.z) / 2;
-    const curve = new THREE.CatmullRomCurve3([start, new THREE.Vector3(midX, midY, midZ), end]);
-
-    const tubeGeom = new THREE.TubeGeometry(
-      curve,
-      32,
-      l.status === "planned" ? 0.018 : 0.025,
-      8,
-      false,
-    );
-    const tubeMat = new THREE.MeshBasicMaterial({
-      color: l.status === "planned" ? 0x93b5f8 : 0x265cf5,
-      transparent: true,
-      opacity: l.status === "planned" ? 0.55 : 0.72,
-    });
-    const tube = new THREE.Mesh(tubeGeom, tubeMat);
-    world.add(tube);
-
-    const pulseMat = new THREE.MeshBasicMaterial({
-      color: l.status === "planned" ? 0x60a5fa : 0x059669,
-    });
-    const pulse = new THREE.Mesh(pulseGeom, pulseMat);
+    const pulseMat = new THREE.MeshBasicMaterial({ color: spec.color });
+    const pulse = new THREE.Mesh(pulseGeo, pulseMat);
     world.add(pulse);
 
-    conduits.push({
-      link: l,
+    arcs.push({
       curve,
-      tube,
-      tubeMat,
+      lineMat,
       pulse,
-      offset: (i * 0.19) % 1,
-      speed: 0.22 + (i % 3) * 0.04,
+      offset: (i * 0.17) % 1,
+      speed: 0.2 + (i % 3) * 0.05,
     });
   }
 
-  // Interactive camera & mode controls
-  let mode = "supply";
-  let hoveredId = null;
+  // 4. Street-level Logic Circuit Motif (lights up when zooming to Internals / Logic altitude)
+  const logicGroup = new THREE.Group();
+  logicGroup.position.set(-1.1, 2.55, -0.5);
+  const diamondPts = [
+    new THREE.Vector3(0, 0, -0.45),
+    new THREE.Vector3(0.45, 0, 0),
+    new THREE.Vector3(0, 0, 0.45),
+    new THREE.Vector3(-0.45, 0, 0),
+    new THREE.Vector3(0, 0, -0.45),
+  ];
+  const diamondMat = new THREE.LineBasicMaterial({
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0,
+  });
+  logicGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(diamondPts), diamondMat));
+  const branchPts = [
+    new THREE.Vector3(0.45, 0, 0),
+    new THREE.Vector3(1.15, 0, 0),
+    new THREE.Vector3(1.15, 0, 0.5),
+  ];
+  const branchMat = new THREE.LineBasicMaterial({
+    color: 0x10b981,
+    transparent: true,
+    opacity: 0,
+  });
+  logicGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(branchPts), branchMat));
+  world.add(logicGroup);
+
+  // 5. Four-Altitude Interactive Camera Presets
+  const presets = {
+    world: {
+      cam: new THREE.Vector3(0, 8.6, 15.2),
+      look: new THREE.Vector3(0, -0.4, 0),
+      label: "WORLD ALTITUDE",
+      detail: "4 districts · 12 modules · live supply flow",
+    },
+    district: {
+      cam: new THREE.Vector3(-2.6, 5.4, 7.6),
+      look: new THREE.Vector3(-1.7, 0.2, -0.4),
+      label: "FOLDER DISTRICT",
+      detail: "services/ · cohesion 94% · 4 modules",
+    },
+    internals: {
+      cam: new THREE.Vector3(1.8, 4.1, 5.2),
+      look: new THREE.Vector3(-1.0, 1.2, -0.4),
+      label: "FILE INTERNALS",
+      detail: "billing/checkout.py · 6 symbols · 4 supply arcs",
+    },
+    logic: {
+      cam: new THREE.Vector3(-1.1, 5.8, 1.4),
+      look: new THREE.Vector3(-0.8, 1.4, -0.4),
+      label: "PLAIN-ENGLISH LOGIC",
+      detail: "chargeOrder() · guard branch → create invoice",
+    },
+  };
+
+  let altitude = "world";
+  const currentLook = presets.world.look.clone();
   let pointerX = 0;
   let pointerY = 0;
   let dragYaw = 0;
   let isDragging = false;
   let dragStartX = 0;
-  const raycaster = new THREE.Raycaster();
-  const pointerNdc = new THREE.Vector2();
 
-  function setMode(next) {
-    mode = next;
-    for (const btn of modeButtons) {
-      btn.classList.toggle("active", btn.getAttribute("data-scene-mode") === next);
+  function setAltitude(next) {
+    if (!presets[next]) return;
+    altitude = next;
+    for (const btn of altButtons) {
+      btn.classList.toggle("active", btn.getAttribute("data-altitude") === next);
     }
-    if (captionEl) {
-      captionEl.textContent =
-        next === "supply"
-          ? "Drag to orbit"
-          : next === "blueprint"
-            ? "Green = built · dashed = planned"
-            : "Isolated billing chain";
+    if (telemetryEl) {
+      telemetryEl.innerHTML = "";
+      const dot = document.createElement("span");
+      dot.className = "telemetry-dot";
+      const strong = document.createElement("strong");
+      strong.textContent = presets[next].label;
+      telemetryEl.append(dot, strong, document.createTextNode(` · ${presets[next].detail}`));
     }
   }
 
-  for (const btn of modeButtons) {
-    btn.addEventListener("click", () => setMode(btn.getAttribute("data-scene-mode") || "supply"));
+  for (const btn of altButtons) {
+    btn.addEventListener("click", () => setAltitude(btn.getAttribute("data-altitude") || "world"));
   }
 
   canvas.addEventListener("pointerdown", (e) => {
@@ -282,32 +353,23 @@ if (canvas && labelLayer) {
   });
   canvas.addEventListener("pointermove", (e) => {
     const rect = canvas.getBoundingClientRect();
-    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    const ny = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-    pointerX = nx;
-    pointerY = ny;
-    pointerNdc.set(nx, ny);
-
+    pointerX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointerY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     if (isDragging) {
       const dx = e.clientX - dragStartX;
       dragStartX = e.clientX;
-      dragYaw = Math.max(-0.75, Math.min(0.75, dragYaw + dx * 0.006));
+      dragYaw = Math.max(-0.8, Math.min(0.8, dragYaw + dx * 0.005));
     }
-
-    raycaster.setFromCamera(pointerNdc, camera);
-    const hits = raycaster.intersectObjects(hitMeshes, false);
-    hoveredId = hits[0]?.object?.userData?.nodeId ?? null;
   });
   canvas.addEventListener("pointerleave", () => {
-    hoveredId = null;
     pointerX = 0;
     pointerY = 0;
   });
 
   function resize() {
     const rect = canvas.parentElement.getBoundingClientRect();
-    const w = Math.max(300, Math.floor(rect.width));
-    const h = Math.max(300, Math.floor(rect.height));
+    const w = Math.max(320, Math.floor(rect.width));
+    const h = Math.max(460, Math.floor(rect.height));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -315,85 +377,56 @@ if (canvas && labelLayer) {
   resize();
   window.addEventListener("resize", resize);
 
-  const featureSet = new Set(["types", "ledger", "billing", "api", "surface"]);
   const clock = new THREE.Clock();
-  const projVec = new THREE.Vector3();
+  const desiredCam = new THREE.Vector3();
 
   function animate() {
     requestAnimationFrame(animate);
     const t = clock.getElapsedTime();
+    const p = presets[altitude];
 
-    // Smooth camera orbit & parallax
-    const targetRotY = dragYaw + pointerX * 0.16 + (reducedMotion ? 0 : Math.sin(t * 0.25) * 0.07);
-    const targetRotX = pointerY * -0.07;
-    world.rotation.y += (targetRotY - world.rotation.y) * 0.06;
-    world.rotation.x += (targetRotX - world.rotation.x) * 0.06;
+    // Smooth cinematic camera flight to chosen altitude
+    desiredCam.copy(p.cam);
+    desiredCam.x += pointerX * 0.9;
+    desiredCam.y += pointerY * 0.35;
+    camera.position.lerp(desiredCam, 0.055);
+    currentLook.lerp(p.look, 0.06);
+    camera.lookAt(currentLook);
 
-    // Gentle floating & mode emphasis
-    const rect = canvas.getBoundingClientRect();
-    for (const [id, entry] of nodeMap) {
-      const isHovered = hoveredId === id;
-      const inFeature = featureSet.has(id);
-      const dimmed =
-        (mode === "feature" && !inFeature) ||
-        (hoveredId !== null &&
-          !isHovered &&
-          !links.some(
-            (l) => (l.from === hoveredId && l.to === id) || (l.to === hoveredId && l.from === id),
-          ));
+    const idleYaw = reducedMotion ? 0 : Math.sin(t * 0.22) * 0.08;
+    world.rotation.y += (dragYaw + idleYaw - world.rotation.y) * 0.05;
 
-      const bob = reducedMotion ? 0 : Math.sin(t * 1.4 + entry.def.pos[0]) * 0.045;
-      entry.group.position.y = entry.baseY + bob + (isHovered ? 0.12 : 0);
-
-      if (mode === "blueprint") {
-        const isPlan = entry.def.status === "planned";
-        entry.mat.color.setHex(isPlan ? 0xe5efff : 0xeafaf3);
-        entry.edgeMat.color.setHex(isPlan ? 0x265cf5 : 0x059669);
-      } else {
-        entry.mat.color.setHex(entry.def.status === "planned" ? 0xe8f0ff : 0xffffff);
-        entry.edgeMat.color.setHex(
-          isHovered
-            ? 0x265cf5
-            : entry.def.status === "planned"
-              ? 0x265cf5
-              : entry.def.id === "surface"
-                ? 0x059669
-                : 0x8ea6cf,
-        );
-      }
-      entry.mat.opacity = dimmed ? 0.34 : entry.def.status === "planned" ? 0.78 : 0.96;
-
-      // Sync projected HTML label
-      projVec.set(0, entry.def.size[1] / 2 + 0.26, 0);
-      entry.group.localToWorld(projVec);
-      projVec.project(camera);
-      const sx = (projVec.x * 0.5 + 0.5) * rect.width;
-      const sy = (-projVec.y * 0.5 + 0.5) * rect.height;
-      const el = labelEls.get(id);
-      if (el) {
-        el.style.left = `${sx}px`;
-        el.style.top = `${sy}px`;
-        el.style.opacity = dimmed ? "0.35" : "1";
-        el.classList.toggle("active", isHovered || (mode === "feature" && id === "surface"));
-      }
+    // Emphasize active district / logic circuit cleanly per altitude
+    for (const df of districtFrames) {
+      const focused = altitude === "world" || df.id === "services";
+      df.borderMat.opacity += ((focused ? 0.58 : 0.14) - df.borderMat.opacity) * 0.08;
+      df.padMat.opacity += ((focused ? 0.075 : 0.015) - df.padMat.opacity) * 0.08;
     }
 
-    // Animate glowing supply pulses along 3D conduits
-    for (const c of conduits) {
-      const relevant =
-        (mode !== "feature" || (featureSet.has(c.link.from) && featureSet.has(c.link.to))) &&
-        (hoveredId === null || c.link.from === hoveredId || c.link.to === hoveredId);
-      c.tubeMat.opacity = relevant ? (c.link.status === "planned" ? 0.62 : 0.78) : 0.14;
-      c.pulse.visible = relevant && !reducedMotion;
-      if (c.pulse.visible) {
-        const u = (t * c.speed + c.offset) % 1;
-        c.curve.getPointAt(u, c.pulse.position);
+    for (const tw of towerMeshes) {
+      const focused = altitude === "world" || tw.district === "services";
+      const targetIntensity = focused ? 0.22 + Math.sin(t * 1.6 + tw.phase) * 0.05 : 0.04;
+      tw.boxMat.emissiveIntensity += (targetIntensity - tw.boxMat.emissiveIntensity) * 0.08;
+      tw.edgeMat.opacity += ((focused ? 0.72 : 0.18) - tw.edgeMat.opacity) * 0.08;
+    }
+
+    const showLogic = altitude === "logic" || altitude === "internals";
+    diamondMat.opacity += ((showLogic ? 0.95 : 0) - diamondMat.opacity) * 0.08;
+    branchMat.opacity += ((showLogic ? 0.9 : 0) - branchMat.opacity) * 0.08;
+    if (!reducedMotion) logicGroup.rotation.y = Math.sin(t * 0.8) * 0.12;
+
+    // Animate traveling luminous supply pulses
+    for (const a of arcs) {
+      a.pulse.visible = !reducedMotion;
+      if (a.pulse.visible) {
+        const u = (t * a.speed + a.offset) % 1;
+        a.curve.getPointAt(u, a.pulse.position);
       }
     }
 
     renderer.render(scene, camera);
   }
 
-  setMode("supply");
+  setAltitude("world");
   animate();
 }

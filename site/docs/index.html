@@ -5,26 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Documentation — CodeMap</title>
   <meta name="description" content="Complete developer documentation, CLI reference, MCP server configuration, and copy-paste AI agent instructions for CodeMap.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23265cf5' d='M2 8 11 3l10 5 9-5v21l-9 5-10-5-9 5Z'/%3E%3Cpath stroke='%23fff' stroke-width='2' fill='none' d='M11 3v21m10-16v21M2 20l9-7 10 5 9-8'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%2338bdf8' d='M2 8 11 3l10 5 9-5v21l-9 5-10-5-9 5Z'/%3E%3Cpath stroke='%2305070c' stroke-width='2' fill='none' d='M11 3v21m10-16v21M2 20l9-7 10 5 9-8'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../site.css">
   <script type="module" src="../site.js"></script>
 </head>
-<body>
+<body class="dot-field">
   <header class="site-nav">
     <div class="nav-inner">
       <a class="brand" href="../">
         <svg viewBox="0 0 32 32" aria-hidden="true">
-          <path fill="#265cf5" d="M2 8 11 3l10 5 9-5v21l-9 5-10-5-9 5Z"/>
-          <path stroke="#fff" stroke-width="2" fill="none" d="M11 3v21m10-16v21M2 20l9-7 10 5 9-8"/>
+          <path fill="#38bdf8" d="M2 8 11 3l10 5 9-5v21l-9 5-10-5-9 5Z"/>
+          <path stroke="#05070c" stroke-width="2" fill="none" d="M11 3v21m10-16v21M2 20l9-7 10 5 9-8"/>
         </svg>
         CodeMap
       </a>
-      <nav class="nav-links" aria-label="Main navigation">
+      <nav class="nav-center" aria-label="Main navigation">
         <a href="../">Overview</a>
         <a class="active" href="./">Docs</a>
         <a href="../llms.txt">llms.txt</a>
-        <a class="nav-cta" href="../app/">Open Live Demo</a>
       </nav>
+      <div class="nav-right">
+        <button type="button" class="nav-ghost" data-copy-text="npx codemap">npx codemap</button>
+        <a class="nav-primary" href="../app/">Open Demo</a>
+      </div>
     </div>
   </header>
 
@@ -33,18 +36,18 @@
       <div class="docs-nav-group">
         <div class="docs-nav-title">Getting started</div>
         <a href="#quickstart">Quick start</a>
-        <a href="#zoom">Continuous zoom &amp; flowcharts</a>
-        <a href="#modes">Interactive workspace modes</a>
+        <a href="#zoom">Zoom &amp; flowcharts</a>
+        <a href="#modes">Workspace modes</a>
       </div>
       <div class="docs-nav-group">
-        <div class="docs-nav-title">Building &amp; governance</div>
-        <a href="#reconstruct">Build &amp; reconstruct mode</a>
-        <a href="#blueprints">Greenfield Blueprint Studio</a>
-        <a href="#guardrails">Boundary guardrails &amp; hooks</a>
+        <div class="docs-nav-title">Building &amp; guardrails</div>
+        <a href="#reconstruct">Build &amp; reconstruct</a>
+        <a href="#blueprints">Greenfield Blueprints</a>
+        <a href="#guardrails">Guardrails &amp; hooks</a>
       </div>
       <div class="docs-nav-group">
         <div class="docs-nav-title">AI agents &amp; CLI</div>
-        <a href="#agents">Give this to your AI agent</a>
+        <a href="#agents">Give this to your agent</a>
         <a href="#mcp-tools">MCP tool reference</a>
         <a href="#cli">CLI &amp; CI commands</a>
       </div>
@@ -53,12 +56,12 @@
     <article class="docs-article">
       <h1>CodeMap Documentation</h1>
       <p class="lead">
-        Everything you need to run CodeMap on a local repository, design architectures from scratch, enforce boundary rules without cloud CI, and connect your AI coding agents over MCP.
+        Run CodeMap locally on any repository, reconstruct complex codebases from zero, blueprint greenfield architectures before coding, and connect AI agents to verified architectural ground truth over MCP.
       </p>
 
       <section id="quickstart" class="docs-section">
         <h2>Quick start</h2>
-        <p>CodeMap requires <strong>Node.js 20.11 or newer</strong> (Node 20 LTS, 22 LTS, or 24 LTS). All analysis happens locally on your machine—nothing is uploaded to external servers.</p>
+        <p>CodeMap requires <strong>Node.js 20.11 or newer</strong> (Node 20 LTS, 22 LTS, or 24 LTS). All indexing and analysis run strictly on your local machine with zero telemetry.</p>
         <div class="code-block">
           <button type="button" class="copy-btn" data-copy="doc-qs">Copy</button>
           <pre id="doc-qs"># Map the current folder and open the visual canvas in your browser
@@ -71,53 +74,53 @@ npx codemap https://github.com/owner/repo
 # Start Greenfield Blueprint Studio on a brand-new empty folder
 npx codemap --blueprint ./my-new-app</pre>
         </div>
-        <p>The server binds strictly to loopback (<code>127.0.0.1</code>), respects your <code>.gitignore</code>, automatically chooses the next free port if <code>4173</code> is busy, and watches for local edits in real time.</p>
+        <p>CodeMap binds strictly to loopback (<code>127.0.0.1</code>), respects <code>.gitignore</code>, selects the next free port automatically if <code>4173</code> is busy, and watches for live file changes via <code>fs.watch</code>.</p>
       </section>
 
       <section id="zoom" class="docs-section">
-        <h2>Continuous zoom &amp; plain-English flowcharts</h2>
-        <p>CodeMap arranges every view from <strong>foundations on the left</strong> to <strong>entry points and user surfaces on the right</strong>. Supply arrows always show what provides code into what (<code>Provider → Consumer</code>).</p>
+        <h2>Zoom &amp; plain-English flowcharts</h2>
+        <p>Every map reads left to right: <strong>foundations on the left</strong>, <strong>entry points and user surfaces on the right</strong>. Supply arrows point from provider to consumer (<code>Provider → Consumer</code>).</p>
         <ul>
-          <li><strong>System World Map:</strong> Packages and top-level districts with intent summaries, entry points, and cross-area supply volume.</li>
-          <li><strong>Folder Boundaries:</strong> Toggle <code>Folders</code> to see physical directory frames, cohesion percentages, and files that belong elsewhere.</li>
-          <li><strong>File Internals:</strong> Click into any file to inspect its symbols, public exports, and internal call edges.</li>
-          <li><strong>Function Logic Flowcharts:</strong> Click any function to see its exact control-flow diagram (decisions, guards, loops, calls, throws, returns). Toggle <code>Plain English</code> to translate expressions into clear natural-language steps.</li>
+          <li><strong>World Map:</strong> Top-level packages and districts with intent summaries and cross-area supply volume.</li>
+          <li><strong>Folder Boundaries:</strong> Toggle <code>Folders</code> to view physical directory frames, cohesion scores, and misplaced files.</li>
+          <li><strong>File Internals:</strong> Inspect every symbol, export, and internal call relationship inside a file.</li>
+          <li><strong>Function Logic Flowcharts:</strong> Inspect exact control-flow diagrams (decisions, guards, loops, calls, throws, returns) and toggle <code>Plain English</code> for clear everyday wording.</li>
         </ul>
       </section>
 
       <section id="modes" class="docs-section">
-        <h2>Interactive workspace modes</h2>
+        <h2>Workspace modes</h2>
         <ul>
-          <li><strong>Guide:</strong> Interactive repository onboarding tour plus deterministic <em>Ask the Map</em> Q&amp;A that spotlights relevant districts and files on the canvas.</li>
-          <li><strong>Features:</strong> Automatically discovers platform features (pages, API routes, controllers, handlers, CLI commands) and maps each feature's full left-to-right evolution across folders.</li>
-          <li><strong>Changes:</strong> Compares your working tree or commit against any Git base ref (<code>HEAD</code>, <code>HEAD~1</code>, <code>main</code>), highlighting added/modified/removed modules, cross-folder crossings, impacted features, and new guardrail violations.</li>
-          <li><strong>Refactor Preview:</strong> Queue one or more file moves into target folders to preview before/after cohesion scores, exact relative import rewrites, and export a copy-ready Markdown agent refactoring brief.</li>
-          <li><strong>Export &amp; Share:</strong> Export the active view as crisp native SVG, high-resolution 2× PNG, or a Markdown/Mermaid PR brief.</li>
+          <li><strong>Guide:</strong> Interactive onboarding tour plus deterministic <em>Ask the Map</em> Q&amp;A with live canvas spotlighting.</li>
+          <li><strong>Features:</strong> Automatically discovers platform features (pages, API routes, controllers, handlers, CLI entries) and maps their full left-to-right evolution across folders.</li>
+          <li><strong>Changes:</strong> Compares your working tree or commit against any Git ref (<code>HEAD</code>, <code>HEAD~1</code>, <code>main</code>), surfacing new cross-folder crossings, impacted features, and new guardrail violations.</li>
+          <li><strong>Refactor Preview:</strong> Queue file moves across folders to preview before/after cohesion scores, exact relative import rewrites, and export a Markdown agent brief.</li>
+          <li><strong>Export &amp; Share:</strong> Export native SVG, crisp 2× PNG, or Markdown/Mermaid PR briefs.</li>
         </ul>
       </section>
 
       <section id="reconstruct" class="docs-section">
-        <h2>Build &amp; reconstruct mode</h2>
-        <p>Open <strong>Build → Reconstruct</strong> to watch any codebase assemble itself from step zero, layer by layer, across three zoom levels: <strong>System areas</strong>, <strong>Files inside an area</strong>, and <strong>Functions inside a file</strong> (leaf helpers to callers).</p>
-        <p>Switch to <strong>Challenge me</strong> to actively reconstruct the architecture yourself. CodeMap honors partial topological order—any unbuilt component whose prerequisites are already built is accepted as a valid engineering choice, while premature picks explain the exact missing prerequisites.</p>
+        <h2>Build &amp; reconstruct</h2>
+        <p>Open <strong>Build → Reconstruct</strong> to watch any codebase build itself from step zero across <strong>System areas</strong>, <strong>Files inside an area</strong>, and <strong>Functions inside a file</strong> (leaf helpers to callers).</p>
+        <p>Toggle <strong>Challenge me</strong> to reconstruct the architecture yourself. CodeMap honors partial topological order—any unbuilt item whose prerequisites are already built is accepted, while premature picks explain the exact missing prerequisites.</p>
       </section>
 
       <section id="blueprints" class="docs-section">
         <h2>Greenfield Blueprint Studio</h2>
-        <p>Open <strong>Build → Blueprint</strong> (or run <code>npx codemap --blueprint ./new-app</code>) to design a system before creating source files. Plans are saved as portable <code>codemap.blueprint.json</code> files containing ordered layers, planned modules, planned functions, supply links, and boundary guardrails.</p>
-        <p>As you or your AI agent write real code, CodeMap reconciles every planned module live on the canvas:</p>
+        <p>Open <strong>Build → Blueprint</strong> (or run <code>npx codemap --blueprint ./new-app</code>) to design a system visually in portable <code>codemap.blueprint.json</code> before writing source files.</p>
+        <p>As you or your AI agent write code, CodeMap reconciles every module live:</p>
         <ul>
           <li><strong>Planned:</strong> File does not exist yet (the next ready module whose prerequisites are satisfied is highlighted).</li>
-          <li><strong>Partial:</strong> File exists, but planned functions, exports, or supply links are still incomplete.</li>
-          <li><strong>Implemented:</strong> File and planned contracts match verified static analysis.</li>
-          <li><strong>Unplanned drift:</strong> Real files created outside the blueprint appear with a one-click <em>Adopt</em> action.</li>
+          <li><strong>Partial:</strong> File exists, but planned functions, exports, or supply links remain incomplete.</li>
+          <li><strong>Implemented:</strong> File and contracts match verified static analysis.</li>
+          <li><strong>Unplanned drift:</strong> Real files created outside the blueprint appear with a one-click <em>Adopt</em> button.</li>
         </ul>
       </section>
 
       <section id="guardrails" class="docs-section">
         <h2>Boundary guardrails &amp; local Git hooks</h2>
-        <p>Define architectural boundaries visually in <strong>Health → Guardrails</strong> (or click <em>Forbid</em> on any link in the Inspector) and click <strong>Save to codemap.json</strong>. Existing <code>workflows</code> and <code>roles</code> in <code>codemap.json</code> are preserved automatically.</p>
-        <p>To enforce guardrails and blueprint rules automatically before pushing—even without GitHub Actions or cloud CI—install CodeMap's non-destructive local pre-push hook:</p>
+        <p>Define architectural boundaries visually in <strong>Health → Guardrails</strong> (or click <em>Forbid</em> on any link in the Inspector) and click <strong>Save to codemap.json</strong>. Existing <code>workflows</code> and <code>roles</code> are preserved automatically.</p>
+        <p>Enforce guardrails and blueprint verification automatically before every push—without cloud CI—by installing CodeMap's non-destructive local pre-push hook:</p>
         <div class="code-block">
           <button type="button" class="copy-btn" data-copy="doc-hooks">Copy</button>
           <pre id="doc-hooks">npx codemap hooks install
@@ -129,7 +132,7 @@ npx codemap hooks uninstall</pre>
       <section id="agents" class="docs-section">
         <h2>Give this to your AI agent</h2>
         <div class="callout">
-          <strong>Fastest setup:</strong> Tell your AI coding agent in chat:
+          <strong>One-line agent onboarding:</strong> Paste this in chat with Claude Code, Cursor, Codex, or Antigravity:
           <br>
           <code>Read https://codemap.codemap-f74.workers.dev/llms.txt and configure CodeMap MCP and architectural guardrails for this repository.</code>
         </div>
@@ -163,8 +166,8 @@ npx codemap hooks uninstall</pre>
           </div>
         </div>
 
-        <h3>Copy-paste repository instructions (AGENTS.md / CLAUDE.md)</h3>
-        <p>Paste this section into your repository's <code>AGENTS.md</code>, <code>CLAUDE.md</code>, or <code>.cursorrules</code> (or download <a href="../agent-instructions.md" style="color: var(--blue); text-decoration: underline;">agent-instructions.md</a>):</p>
+        <h3>Drop-in repository instructions (AGENTS.md / CLAUDE.md)</h3>
+        <p>Copy into your repository's <code>AGENTS.md</code>, <code>CLAUDE.md</code>, or <code>.cursorrules</code> (or download <a href="../agent-instructions.md" style="color: var(--accent); text-decoration: underline;">agent-instructions.md</a>):</p>
         <div class="code-block">
           <button type="button" class="copy-btn" data-copy="doc-agents-kit">Copy</button>
           <pre id="doc-agents-kit"># Using CodeMap in This Repository
