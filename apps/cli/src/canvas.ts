@@ -292,6 +292,44 @@ export function startCanvas(options: CanvasStartOptions = {}) {
           path.endsWith(".js") ? "text/javascript" : "text/css",
         );
       }
+      // Server-Sent Events (EventSource cannot send custom headers, so enforce same-origin fetch metadata).
+      if (path === "/agent/events" && req.method === "GET") {
+        if (req.headers["sec-fetch-site"] !== "same-origin") return send(403, "Forbidden");
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.write("event: ready\ndata: {}\n\n");
+        const initial = latestDirective ?? readLatestCanvasDirective(activeWorkspace.rootDir);
+        if (initial) {
+          res.write(`event: directive\ndata: ${JSON.stringify(initial)}\n\n`);
+        }
+        sseClients.add(res);
+        req.on("close", () => {
+          sseClients.delete(res);
+        });
+        return;
+      }
+      // Local MCP server -> live canvas director push (loopback host + x-codemap header).
+      if (path === "/agent/directive" && req.method === "POST") {
+        if (req.headers["x-codemap"] !== "canvas") return send(403, "Forbidden");
+        const payload = await readJsonBody(req, 64 * 1024);
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+          return send(400, "Expected a valid CanvasDirective JSON object.");
+        }
+        const rec = payload as Record<string, unknown>;
+        if (rec["kind"] !== "focus" && rec["kind"] !== "tour" && rec["kind"] !== "feature-story") {
+          return send(400, "Expected directive kind focus, tour, or feature-story.");
+        }
+        broadcastDirective(payload as CanvasDirective);
+        return send(
+          200,
+          JSON.stringify({ delivered: true, clients: sseClients.size }),
+          "application/json",
+        );
+      }
       // A foreign site cannot send this non-simple header without a successful CORS preflight.
       if (req.headers["x-codemap"] !== "canvas" || req.headers["sec-fetch-site"] !== "same-origin")
         return send(403, "Forbidden");
@@ -426,40 +464,6 @@ export function startCanvas(options: CanvasStartOptions = {}) {
             blueprint: written.blueprint,
             reconciliation,
           }),
-          "application/json",
-        );
-      }
-      if (path === "/agent/events" && req.method === "GET") {
-        res.writeHead(200, {
-          "Content-Type": "text/event-stream; charset=utf-8",
-          "Cache-Control": "no-cache, no-transform",
-          Connection: "keep-alive",
-          "X-Content-Type-Options": "nosniff",
-        });
-        res.write("event: ready\ndata: {}\n\n");
-        const initial = latestDirective ?? readLatestCanvasDirective(activeWorkspace.rootDir);
-        if (initial) {
-          res.write(`event: directive\ndata: ${JSON.stringify(initial)}\n\n`);
-        }
-        sseClients.add(res);
-        req.on("close", () => {
-          sseClients.delete(res);
-        });
-        return;
-      }
-      if (path === "/agent/directive" && req.method === "POST") {
-        const payload = await readJsonBody(req, 64 * 1024);
-        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-          return send(400, "Expected a valid CanvasDirective JSON object.");
-        }
-        const rec = payload as Record<string, unknown>;
-        if (rec["kind"] !== "focus" && rec["kind"] !== "tour" && rec["kind"] !== "feature-story") {
-          return send(400, "Expected directive kind focus, tour, or feature-story.");
-        }
-        broadcastDirective(payload as CanvasDirective);
-        return send(
-          200,
-          JSON.stringify({ delivered: true, clients: sseClients.size }),
           "application/json",
         );
       }

@@ -1,5 +1,6 @@
 import type { ProductCapabilityMap } from "@codemap/air";
 import { button, el } from "./dom.js";
+import { getMcpBridge } from "./mcp-bridge.js";
 
 export type DirectorView =
   "world" | "area" | "folder" | "module" | "logic" | "feature" | "diff" | "blueprint";
@@ -176,6 +177,15 @@ export function agentDirector(host: DirectorHost) {
   }
 
   function connect() {
+    const bridge = getMcpBridge();
+    if (bridge) {
+      bridge.subscribeDirectives((raw) => {
+        if (raw && typeof raw === "object" && "kind" in raw) {
+          applyDirective(raw as CanvasDirective);
+        }
+      });
+      return;
+    }
     if (typeof EventSource === "undefined") return;
     const source = new EventSource("/agent/events");
     source.addEventListener("directive", (ev) => {

@@ -8,6 +8,7 @@ import { renderCodeLines } from "./code-view.js";
 import { source } from "./data.js";
 import { button, el, get, icon } from "./dom.js";
 import { basename, classifySpecifier, type Graph, type Link } from "./graph.js";
+import { getMcpBridge } from "./mcp-bridge.js";
 
 export function inspector(
   begin: (id: string) => void,
@@ -248,6 +249,35 @@ export function inspector(
     }
     start(basename(file.path), file.path);
     const modIntent = graph.intent.modules[file.id];
+    const mcpBridge = getMcpBridge();
+    if (mcpBridge) {
+      mcpBridge.attachContext({
+        label: basename(file.path),
+        path: file.path,
+        detail: modIntent
+          ? `${modIntent.roleLabel} — ${modIntent.intent}`
+          : `${file.path} (${file.symbols.length} symbols)`,
+        prompt: `Explain the role of ${file.path} in this architecture and how it connects to upstream and downstream modules.`,
+      });
+      const bridgeRow = el("div", "actions");
+      if (mcpBridge.canAskAgent()) {
+        bridgeRow.append(
+          button(
+            "Ask Agent",
+            () =>
+              mcpBridge.askAgent(
+                `Explain ${file.path} (${modIntent?.roleLabel ?? "module"}) and its role in the architecture.`,
+              ),
+            "primary-inline",
+            "guide",
+          ),
+        );
+      }
+      bridgeRow.append(
+        button("Open Source", () => mcpBridge.openSource(file.path), "link", "code"),
+      );
+      body.append(bridgeRow);
+    }
     const folderDir = directoryOf(file.path);
     const folderInfo = graph.folders.folders[folderDir];
     const placement = graph.folders.misplacedByModule[file.id];

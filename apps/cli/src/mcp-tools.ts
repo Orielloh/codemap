@@ -35,6 +35,7 @@ import {
 } from "./director-bridge.js";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
 import { analyzeGitOverlays } from "./git-overlays.js";
+import { writeWorkspaceBoundaries } from "./policy-io.js";
 import type { WorkspaceEntry } from "./workspaces.js";
 
 type Analysis = ReturnType<PolyglotProject["analyze"]>;
@@ -703,6 +704,24 @@ export const mcpTools = [
       additionalProperties: false,
     },
     annotations: readOnlyAnnotations,
+    _meta: appOnlyToolMeta,
+  },
+  {
+    name: "codemap_app_rpc",
+    description:
+      "Internal MCP App RPC bridge powering the unified CodeMap canvas inside the host side pane.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        params: { type: "object", additionalProperties: { type: "string" } },
+        method: { type: "string", enum: ["GET", "POST"] },
+        body: {},
+      },
+      required: ["path"],
+      additionalProperties: false,
+    },
+    annotations: blueprintWriteAnnotations,
     _meta: appOnlyToolMeta,
   },
 ] as const;
@@ -2191,6 +2210,265 @@ export function createMcpHandler(
                 })),
               })),
             };
+            break;
+          }
+          case "codemap_app_rpc": {
+            const rpcPath = readRequiredString(args, "path").replace(/^\/+/, "");
+            const rpcMethod = readOptionalString(args, "method") ?? "GET";
+            const rawParams = isRecord(args["params"]) ? args["params"] : {};
+            const p = (k: string) =>
+              typeof rawParams[k] === "string" ? rawParams[k].trim() : undefined;
+            const rpcBody = args["body"];
+
+            if (rpcPath === "workspaces/open" && rpcMethod === "POST") {
+              const target =
+                isRecord(rpcBody) && typeof rpcBody["target"] === "string"
+                  ? rpcBody["target"].trim()
+                  : "";
+              if (!target || !options?.setWorkspace) {
+                data = { status: 400, text: "Workspace switching is unavailable." };
+                break;
+              }
+              const nextWs = options.setWorkspace(target);
+              const refreshed = load();
+              data = {
+                status: 200,
+                rootDir: nextWs.rootDir,
+                body: {
+                  active: nextWs,
+                  recent: [nextWs],
+                  frameworks: refreshed.analysis.frameworks,
+                },
+              };
+              break;
+            }
+            if (rpcPath === "workspaces") {
+              const active = {
+                rootDir,
+                name: analysis.index.repository,
+                source: "local" as const,
+                displayTarget: rootDir,
+              };
+              data = {
+                status: 200,
+                rootDir,
+                body: { active, recent: [active], frameworks: analysis.frameworks },
+              };
+              break;
+            }
+            if (rpcPath === "index") {
+              const reqRev = p("revision");
+              if (reqRev && reqRev === analysis.index.revision && p("force") !== "1") {
+                data = { status: 204 };
+                break;
+              }
+              const page = Math.max(0, Number.parseInt(p("page") ?? "0", 10) || 0);
+              const pageSize = Math.max(
+                50,
+                Math.min(1000, Number.parseInt(p("pageSize") ?? "450", 10) || 450),
+              );
+              const total = analysis.index.modules.length;
+              const totalPages = Math.max(1, Math.ceil(total / pageSize));
+              const slice = analysis.index.modules.slice(page * pageSize, (page + 1) * pageSize);
+              data = {
+                status: 200,
+                rootDir,
+                body: {
+                  rootDir,
+                  page,
+                  totalPages,
+                  index: { ...analysis.index, modules: slice },
+                },
+              };
+              break;
+            }
+            if (rpcPath === "source") {
+              const modId = p("id");
+              const mod = modId ? findModule(analysis.index.modules, modId) : undefined;
+              const text = mod ? sources?.get(mod.path) : undefined;
+              if (!mod || text === undefined) {
+                data = { status: 404, text: "Source unavailable." };
+              } else {
+                data = { status: 200, text };
+              }
+              break;
+            }
+            if (rpcPath === "functions") {
+              data = { status: 200, body: analysis.functions };
+              break;
+            }
+            if (rpcPath === "capabilities") {
+              const seams = analyzeRuntimeSeams(analysis.index, sources ?? new Map());
+              data = {
+                status: 200,
+                body: discoverProductCapabilities(analysis.index, analysis.intent(), seams),
+              };
+              break;
+            }
+            if (rpcPath === "capability") {
+              const capId = p("id");
+              const capQuery = p("query");
+              const seams = analyzeRuntimeSeams(analysis.index, sources ?? new Map());
+              const arch = analysis.intent();
+              if (capId) {
+                const hit = discoverProductCapabilities(analysis.index, arch, seams).find(
+                  (c) => c.id === capId,
+                );
+                if (hit) {
+                  data = {
+                    status: 200,
+                    body: buildCapabilityMap(analysis.index, arch, seams, {
+                      id: hit.id,
+                      title: hit.title,
+                      summary: hit.summary,
+                      source: "discovered",
+                      moduleIds: hit.moduleIds,
+                      buildFromScratch: true,
+                    }),
+                  };
+                  break;
+                }
+              }
+              const queryStr = capQuery || capId;
+              const story = buildCustomFeatureStory(analysis.index, arch, seams, {
+                ...(queryStr ? { query: queryStr } : {}),
+                buildFromScratch: true,
+              });
+              data = { status: 200, body: story };
+              break;
+            }
+            if (rpcPath === "features") {
+              data = { status: 200, body: analysis.featureCatalog() };
+              break;
+            }
+            if (rpcPath === "feature-evolution") {
+              const mod = p("module");
+              const entry = p("entry");
+              const query = p("query");
+              const title = p("title");
+              data = {
+                status: 200,
+                body: analysis.featureEvolution({
+                  ...(mod ? { moduleId: mod } : {}),
+                  ...(entry ? { entry } : {}),
+                  ...(query ? { query } : {}),
+                  ...(title ? { title } : {}),
+                }),
+              };
+              break;
+            }
+            if (rpcPath === "feature-map") {
+              const entry = p("entry");
+              const query = p("query");
+              const title = p("title");
+              data = {
+                status: 200,
+                body: analysis.featureMap({
+                  ...(entry ? { entry } : {}),
+                  ...(query ? { query } : {}),
+                  ...(title ? { title } : {}),
+                }),
+              };
+              break;
+            }
+            if (rpcPath === "logic") {
+              const modId = p("module") ?? p("id");
+              if (!modId) {
+                data = { status: 400, text: "Missing module id." };
+                break;
+              }
+              data = { status: 200, body: analysis.fileLogic(modId) };
+              break;
+            }
+            if (rpcPath === "diagnostics") {
+              data = { status: 200, body: diagnostics() };
+              break;
+            }
+            if (rpcPath === "trace") {
+              const entry = p("entry");
+              const dir = p("direction");
+              const criterion = p("criterion");
+              if (!entry) {
+                data = { status: 400, text: "Missing trace entry." };
+                break;
+              }
+              const direction: "forward" | "reverse" | "both" =
+                dir === "reverse" || dir === "both" ? dir : "forward";
+              data = {
+                status: 200,
+                body: analysis.trace({
+                  entry,
+                  direction,
+                  ...(criterion ? { criterion } : {}),
+                }),
+              };
+              break;
+            }
+            if (rpcPath === "diff-refs") {
+              data = { status: 200, body: listGitDiffRefs(rootDir) };
+              break;
+            }
+            if (rpcPath === "diff") {
+              const baseRef = p("base") ?? listGitDiffRefs(rootDir).defaultBase;
+              if (!baseRef) {
+                data = { status: 400, text: "No git base ref available." };
+                break;
+              }
+              const snap = readGitProjectFiles(baseRef, rootDir);
+              const baseProj = new TypeScriptProject(
+                analysis.index.repository,
+                analysis.index.config,
+              );
+              data = {
+                status: 200,
+                body: diffArchitectures(
+                  baseProj.index(snap.files),
+                  analysis.index,
+                  snap.label,
+                  "Current",
+                ),
+              };
+              break;
+            }
+            if (rpcPath === "blueprint") {
+              if (rpcMethod === "POST" && isRecord(rpcBody)) {
+                const written = writeWorkspaceBlueprint(rootDir, rpcBody["blueprint"]);
+                data = {
+                  status: 200,
+                  body: {
+                    exists: true,
+                    file: "codemap.blueprint.json",
+                    stamp: written.stamp,
+                    blueprint: written.blueprint,
+                    reconciliation: reconcileBlueprint(written.blueprint, analysis.index),
+                  },
+                };
+              } else {
+                const bp = readWorkspaceBlueprint(rootDir);
+                data = {
+                  status: 200,
+                  body: {
+                    exists: bp.exists,
+                    file: bp.path,
+                    stamp: bp.stamp,
+                    blueprint: bp.blueprint,
+                    reconciliation: bp.blueprint
+                      ? reconcileBlueprint(bp.blueprint, analysis.index)
+                      : null,
+                  },
+                };
+              }
+              break;
+            }
+            if (rpcPath === "policy" && rpcMethod === "POST" && isRecord(rpcBody)) {
+              const written = writeWorkspaceBoundaries(rootDir, rpcBody["boundaries"]);
+              data = {
+                status: 200,
+                body: { saved: true, file: written.file, boundaries: written.boundaries },
+              };
+              break;
+            }
+            data = { status: 404, text: `Unknown CodeMap app endpoint: ${rpcPath}` };
             break;
           }
           default:

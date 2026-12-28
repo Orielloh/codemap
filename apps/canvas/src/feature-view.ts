@@ -582,7 +582,9 @@ export function featurePanel(actions: FeaturePanelActions) {
     );
 
     controls.append(prevBtn, playBtn, nextBtn, modeBtn, logicBtn);
-    tourBar.replaceChildren(head, storyText, controls);
+    const topRow = el("div", "tour-top");
+    topRow.append(head, controls);
+    tourBar.replaceChildren(topRow, storyText);
   }
 
   function renderCapabilityStory(story: ProductCapabilityMap) {
@@ -618,6 +620,7 @@ export function featurePanel(actions: FeaturePanelActions) {
     const totalH = colTop + maxRows * (cardH + rowGap) + 84;
 
     actions.renderCustom((world) => {
+      world.replaceChildren();
       // Header banner inside the isolated Feature Canvas
       const banner = el("div", "cap-banner");
       banner.style.left = `${padX}px`;

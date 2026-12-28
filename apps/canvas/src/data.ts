@@ -28,6 +28,7 @@ import {
   isStaticDemo,
 } from "./demo-adapter.js";
 import type { Graph } from "./graph.js";
+import { getMcpBridge } from "./mcp-bridge.js";
 
 export async function capabilitiesCatalog(
   model: Graph,
@@ -157,6 +158,12 @@ function validIndex(value: unknown): value is ProjectIndex {
 export async function request(path: string, params: Record<string, string>, signal: AbortSignal) {
   if (isStaticDemo()) {
     const response = await demoRequest(path, params);
+    if (!response.ok) throw new Error(await response.text());
+    return response;
+  }
+  const bridge = getMcpBridge();
+  if (bridge) {
+    const response = await bridge.request(path, params, "GET");
     if (!response.ok) throw new Error(await response.text());
     return response;
   }
@@ -707,15 +714,18 @@ export async function workspacesQuery(signal: AbortSignal): Promise<WorkspaceSta
 
 export async function openWorkspace(target: string, signal: AbortSignal): Promise<WorkspaceState> {
   if (isStaticDemo()) return demoOpenWorkspace(target);
-  const response = await fetch("/workspaces/open", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-CodeMap": "canvas",
-    },
-    body: JSON.stringify({ target }),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(65000)]),
-  });
+  const bridge = getMcpBridge();
+  const response = bridge
+    ? await bridge.request("workspaces/open", {}, "POST", { target })
+    : await fetch("/workspaces/open", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CodeMap": "canvas",
+        },
+        body: JSON.stringify({ target }),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(65000)]),
+      });
   if (!response.ok) throw new Error(await response.text());
   const value: unknown = await response.json();
   if (!validWorkspaceState(value)) throw new Error("Invalid workspace response.");
@@ -777,15 +787,18 @@ export async function saveBlueprint(
   signal: AbortSignal,
 ): Promise<BlueprintPayload> {
   if (isStaticDemo()) return demoSaveBlueprint(blueprint);
-  const response = await fetch("/blueprint", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-CodeMap": "canvas",
-    },
-    body: JSON.stringify({ blueprint }),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-  });
+  const bridge = getMcpBridge();
+  const response = bridge
+    ? await bridge.request("blueprint", {}, "POST", { blueprint })
+    : await fetch("/blueprint", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CodeMap": "canvas",
+        },
+        body: JSON.stringify({ blueprint }),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      });
   if (!response.ok) throw new Error(await response.text());
   const value: unknown = await response.json();
   if (!validBlueprintPayload(value)) throw new Error("Invalid saved blueprint response.");
@@ -801,15 +814,18 @@ export async function savePolicyBoundaries(
   readonly boundaries: readonly BoundaryRule[];
 }> {
   if (isStaticDemo()) return demoSavePolicyBoundaries(boundaries);
-  const response = await fetch("/policy", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-CodeMap": "canvas",
-    },
-    body: JSON.stringify({ boundaries }),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-  });
+  const bridge = getMcpBridge();
+  const response = bridge
+    ? await bridge.request("policy", {}, "POST", { boundaries })
+    : await fetch("/policy", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CodeMap": "canvas",
+        },
+        body: JSON.stringify({ boundaries }),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      });
   if (!response.ok) throw new Error(await response.text());
   const value: unknown = await response.json();
   if (!record(value) || value["saved"] !== true || typeof value["file"] !== "string") {

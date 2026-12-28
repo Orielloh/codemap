@@ -199,6 +199,7 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
         "codemap_app_snapshot",
         "codemap_app_capability",
         "codemap_app_module_logic",
+        "codemap_app_rpc",
       ],
     );
 

@@ -39,6 +39,7 @@ import {
 import { guidePanel } from "./guide-view.js";
 import { healthPanel } from "./health.js";
 import { inspector } from "./inspector.js";
+import { isMcpApp } from "./mcp-bridge.js";
 import { refactorPanel } from "./refactor-view.js";
 import { moduleOf } from "./trace-map.js";
 import { tracePanel } from "./trace-panel.js";
@@ -1615,10 +1616,15 @@ const director = agentDirector({
   },
 });
 
+// Collapse Files sidebar automatically on compact Side Pane widths so the full white map has breathing room.
+if (isMcpApp() && window.innerWidth < 960) {
+  get("sidebar").hidden = true;
+}
+
 void update().then(() => {
   if (!isStaticDemo()) director.connect();
 });
-if (!isStaticDemo()) {
+if (!isStaticDemo() && !isMcpApp()) {
   setInterval(() => {
     if (!document.hidden && !active) void update();
   }, 10000);
