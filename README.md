@@ -139,4 +139,8 @@ See [AGENTS.md](AGENTS.md) for the Engineering Constitution and [docs/](docs/) f
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) — Copyright © 2026 **LightAll Innovations**.
+
+<p align="left">
+  <img src="site/assets/lightall-logo.png" alt="LightAll Innovations" width="160" />
+</p>
