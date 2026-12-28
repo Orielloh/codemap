@@ -193,6 +193,7 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
         "codemap_seams",
         "codemap_hotspots",
         "codemap_feature_story",
+        "codemap_open_workspace",
       ],
     );
 

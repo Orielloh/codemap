@@ -13,7 +13,8 @@ This repository uses **CodeMap** (`codemap-dev`) for deterministic static archit
 
 Whenever the user asks _"Show me how the Review Agent is implemented"_, _"Build this feature from ground up visually"_, or _"Give me a tour of this codebase"_:
 
-1. Call `codemap_overview` to see high-level **`productCapabilities`** (e.g. _Review Agent_, _Billing_, _Document Reader_ — automatically grouped across DB, Core, Agent, API, and UI), top-level areas, and folder archetypes.
+0. **Verify active repository first:** Call `codemap_overview`. If `counts.modules === 0` or `rootDir` is not the user's current project directory (common when MCP is registered globally), immediately call **`codemap_open_workspace({ path: "<absolute-path-to-repo>" })`** — no `mcp_config.json` edit or MCP restart needed!
+1. Inspect **`productCapabilities`** (e.g. _Review Agent_, _Billing_, _Document Reader_ — automatically grouped across DB, Core, Agent, API, and UI), top-level areas, and folder archetypes from `codemap_overview`.
 2. Call `codemap_seams` to uncover cross-service HTTP/IPC/Worker/DB boundaries (React → Express → FastAPI → Drizzle/SQLAlchemy) and `codemap_hotspots` for Git churn & hidden co-change coupling.
 3. **For a specific Product Feature** (e.g., _"Show me how the Review Agent works from scratch"_):
    - Call **`codemap_feature_story`** with `{ query: "review", buildFromScratch: true }` — OR pass a curated `modules: [{ path, layer, narration }]` array after verifying files via `codemap_search` / `codemap_inspect_module`.

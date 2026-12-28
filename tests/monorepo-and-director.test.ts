@@ -667,3 +667,82 @@ test("discoverProductCapabilities and MCP codemap_feature_story unify React + Ex
   assert.ok(story.edges.some((e) => e.kind === "http"));
   assert.ok(story.edges.some((e) => e.kind === "database"));
 });
+
+test("MCP codemap_open_workspace switches repositories dynamically and empty overview hints it", () => {
+  const emptyAnalysis = new PolyglotProject("empty", undefined, { allowEmpty: true }).analyze(
+    new Map(),
+  );
+  const realFiles = new Map<string, string>([
+    [
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          strict: true,
+        },
+        include: ["src/**/*.ts"],
+      }),
+    ],
+    ["src/index.ts", "export const ok = true;\n"],
+  ]);
+  const realAnalysis = new PolyglotProject("scholarguard").analyze(realFiles);
+  let active = emptyAnalysis;
+  let activeSources: ReadonlyMap<string, string> = new Map();
+  let activeDir = "/home/user";
+
+  const handle = createMcpHandler(
+    () => ({
+      analysis: active,
+      diagnostics: () => active.diagnostics(),
+      sources: activeSources,
+      rootDir: activeDir,
+    }),
+    {
+      getRootDir: () => activeDir,
+      setWorkspace: (target) => {
+        activeDir = target;
+        active = realAnalysis;
+        activeSources = realFiles;
+        return {
+          rootDir: target,
+          name: "scholarguard",
+          source: "local",
+          displayTarget: target,
+        };
+      },
+    },
+  );
+
+  const emptyOverviewRaw = handle(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "codemap_overview", arguments: {} },
+    }),
+  );
+  assert.ok(emptyOverviewRaw);
+  const emptyOverview = JSON.parse(emptyOverviewRaw) as {
+    result: { structuredContent: { counts: { modules: number }; hint?: string } };
+  };
+  assert.equal(emptyOverview.result.structuredContent.counts.modules, 0);
+  assert.match(emptyOverview.result.structuredContent.hint ?? "", /codemap_open_workspace/);
+
+  const switchRaw = handle(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "codemap_open_workspace", arguments: { path: "/repos/ScholarGuard" } },
+    }),
+  );
+  assert.ok(switchRaw);
+  const switched = JSON.parse(switchRaw) as {
+    result: { structuredContent: { switched: boolean; repository: string; modules: number } };
+  };
+  assert.equal(switched.result.structuredContent.switched, true);
+  assert.equal(switched.result.structuredContent.repository, "scholarguard");
+  assert.equal(switched.result.structuredContent.modules, 1);
+});

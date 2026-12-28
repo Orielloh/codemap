@@ -30,6 +30,7 @@ import {
 } from "./director-bridge.js";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
 import { analyzeGitOverlays } from "./git-overlays.js";
+import type { WorkspaceEntry } from "./workspaces.js";
 
 type Analysis = ReturnType<PolyglotProject["analyze"]>;
 type Module = Analysis["index"]["modules"][number];
@@ -575,6 +576,28 @@ export const mcpTools = [
     },
     annotations: blueprintWriteAnnotations,
   },
+  {
+    name: "codemap_open_workspace",
+    description:
+      "Switch the running CodeMap MCP server to any local repository directory (or monorepo subfolder / GitHub URL) immediately without editing mcp_config.json or restarting MCP. Always call this if codemap_overview reports 0 modules or the wrong repository.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: {
+          type: "string",
+          description:
+            "Absolute or relative local repository folder path (e.g. C:/Users/you/Projects/MyApp) or public GitHub URL.",
+        },
+        config: {
+          type: "string",
+          description: "Optional relative tsconfig.json path inside the repository.",
+        },
+      },
+      required: ["path"],
+      additionalProperties: false,
+    },
+    annotations: blueprintWriteAnnotations,
+  },
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -725,6 +748,7 @@ function handleOverview(
   analysis: Analysis,
   args: Record<string, unknown>,
   sources?: ReadonlyMap<string, string>,
+  rootDir?: string,
 ) {
   const limit = readInteger(args, "limit", 50, 1, 200);
   const { index } = analysis;
@@ -785,10 +809,16 @@ function handleOverview(
 
   return {
     repository: index.repository,
+    ...(rootDir ? { rootDir } : {}),
     config: index.config,
     revision: index.revision,
     analyzer: index.analyzer,
     evidence: index.evidence,
+    ...(index.modules.length === 0
+      ? {
+          hint: `0 source modules found in "${rootDir ?? process.cwd()}". Call codemap_open_workspace({ path: "<path-to-repository>" }) to switch CodeMap MCP to your active repository immediately without restarting.`,
+        }
+      : {}),
     counts: {
       modules: index.modules.length,
       symbols: totalSymbols,
@@ -1261,10 +1291,15 @@ export function createMcpHandler(
     analysis: Analysis;
     diagnostics: () => Diagnostics;
     sources?: ReadonlyMap<string, string>;
+    rootDir?: string;
   },
-  options?: { readonly rootDir?: string },
+  options?: {
+    readonly rootDir?: string;
+    readonly getRootDir?: () => string;
+    readonly setWorkspace?: (target: string, config?: string) => WorkspaceEntry;
+  },
 ) {
-  const rootDir = options?.rootDir ?? process.cwd();
+  const resolveRootDir = () => options?.getRootDir?.() ?? options?.rootDir ?? process.cwd();
   return function handleMessage(raw: string): string | null {
     let parsed: unknown;
     try {
@@ -1321,11 +1356,51 @@ export function createMcpHandler(
         return rpcError(id, -32602, "Expected tool arguments to be an object.");
       }
       try {
-        const { analysis, diagnostics, sources } = load();
+        if (name === "codemap_open_workspace") {
+          const targetPath = readRequiredString(args, "path").trim();
+          const cfg = readOptionalString(args, "config")?.trim();
+          if (!options?.setWorkspace) {
+            throw new AnalysisInputError(
+              "Workspace switching is unavailable in this embedded MCP handler.",
+            );
+          }
+          const ws = options.setWorkspace(targetPath, cfg);
+          const refreshed = load();
+          const seamReport = analyzeRuntimeSeams(
+            refreshed.analysis.index,
+            refreshed.sources ?? new Map(),
+          );
+          const caps = discoverProductCapabilities(
+            refreshed.analysis.index,
+            refreshed.analysis.intent(),
+            seamReport,
+          );
+          const payload = {
+            switched: true,
+            repository: refreshed.analysis.index.repository,
+            rootDir: ws.rootDir,
+            config: refreshed.analysis.index.config,
+            modules: refreshed.analysis.index.modules.length,
+            productCapabilities: caps.slice(0, 15).map((c) => ({
+              id: c.id,
+              title: c.title,
+              layers: c.layers,
+              moduleCount: c.moduleCount,
+              seamCount: c.seamCount,
+            })),
+          };
+          return rpcResult(id, {
+            content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+            structuredContent: payload,
+          });
+        }
+        const loaded = load();
+        const { analysis, diagnostics, sources } = loaded;
+        const rootDir = loaded.rootDir ?? resolveRootDir();
         let data: unknown;
         switch (name) {
           case "codemap_overview":
-            data = handleOverview(analysis, args, sources);
+            data = handleOverview(analysis, args, sources, rootDir);
             break;
           case "codemap_search":
             data = handleSearch(analysis, args);

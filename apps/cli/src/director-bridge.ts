@@ -140,6 +140,23 @@ function parseSessionFile(filePath: string): CanvasSessionRecord | null {
   }
 }
 
+export function findMostRecentCanvasSession(): CanvasSessionRecord | null {
+  const dir = sessionsDir();
+  if (!existsSync(dir)) return null;
+  let newest: CanvasSessionRecord | null = null;
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".json") || name.endsWith("-directive.json")) continue;
+      const rec = parseSessionFile(join(dir, name));
+      if (!rec) continue;
+      if (!newest || rec.startedAt > newest.startedAt) newest = rec;
+    }
+  } catch {
+    return null;
+  }
+  return newest;
+}
+
 export function findActiveCanvasSession(rootDir: string): CanvasSessionRecord | null {
   const exact = parseSessionFile(sessionFilePath(rootDir));
   if (exact) return exact;
@@ -156,7 +173,7 @@ export function findActiveCanvasSession(rootDir: string): CanvasSessionRecord | 
       if (cand === target || target.startsWith(`${cand}/`) || cand.startsWith(`${target}/`)) {
         return rec;
       }
-      fallback ??= rec;
+      if (!fallback || rec.startedAt > fallback.startedAt) fallback = rec;
     }
   } catch {
     return null;
