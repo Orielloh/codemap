@@ -15,11 +15,13 @@ import {
   detectFrameworks,
   diffArchitectures,
   discoverPlatformFeatures,
+  evaluateGuardrails,
   explainLogicNode,
   exportArchitectureMarkdown,
   exportFeatureMarkdown,
   exportLogicMarkdown,
   extractPythonManifestDeps,
+  formatCodemapPolicyJson,
   formatRefactorBrief,
   type LogicNode,
   type ProjectIndex,
@@ -27,6 +29,7 @@ import {
   renderArchitectureSvg,
   type Step,
   simulateFolderRefactor,
+  suggestStarterGuardrails,
 } from "@codemap/air";
 
 const context = { repository: "test", revision: "fixture-1", analyzer: "fixture" };
@@ -1131,4 +1134,121 @@ test("exportArchitectureMarkdown, exportFeatureMarkdown, exportLogicMarkdown, an
   assert.match(svgText, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
   assert.match(svgText, /pyshop — Architecture Map/);
   assert.match(svgText, /<\/svg>$/);
+});
+
+test("evaluateGuardrails, suggestStarterGuardrails, formatCodemapPolicyJson, and diff newBoundaryViolations", () => {
+  const base: ProjectIndex = {
+    repository: "platform",
+    revision: "rev-b",
+    analyzer: "test",
+    schemaVersion: 2,
+    scope: "typescript-project",
+    evidence: "static",
+    config: "tsconfig.json",
+    modules: [
+      {
+        id: "module:platform/packages/core/src/index.ts",
+        path: "packages/core/src/index.ts",
+        config: "packages/core/tsconfig.json",
+        length: 50,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [],
+      },
+      {
+        id: "module:platform/apps/web/src/db/client.ts",
+        path: "apps/web/src/db/client.ts",
+        config: "apps/web/tsconfig.json",
+        length: 50,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [],
+      },
+      {
+        id: "module:platform/apps/web/src/ui/button.tsx",
+        path: "apps/web/src/ui/button.tsx",
+        config: "apps/web/tsconfig.json",
+        length: 60,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [
+          {
+            id: "d-ok",
+            kind: "import",
+            typeOnly: false,
+            specifier: "@platform/core",
+            target: "module:platform/packages/core/src/index.ts",
+            range: { start: 0, end: 25 },
+            bindings: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  const intent = analyzeArchitectureIntent(base);
+  const folders = analyzeFolderBoundaries(base, intent);
+  const starters = suggestStarterGuardrails(base, intent, folders);
+  assert.ok(starters.some((s) => s.from === "packages/core" && s.to === "apps/web"));
+  assert.ok(starters.some((s) => s.from === "apps/web/src/ui" && s.to === "apps/web/src/db"));
+
+  const rules = [
+    {
+      from: "apps/web/src/ui",
+      to: "apps/web/src/db",
+      level: "required" as const,
+      reason: "UI must not import DB client directly.",
+    },
+  ];
+  const baseEval = evaluateGuardrails(base, rules);
+  assert.equal(baseEval.violations.length, 0);
+
+  // Introduce a forbidden UI -> DB import in current revision.
+  const current: ProjectIndex = {
+    ...base,
+    revision: "rev-c",
+    modules: base.modules.map((m) =>
+      m.path === "apps/web/src/ui/button.tsx"
+        ? {
+            ...m,
+            dependencies: [
+              ...m.dependencies,
+              {
+                id: "d-bad",
+                kind: "import",
+                typeOnly: false,
+                specifier: "../db/client.js",
+                target: "module:platform/apps/web/src/db/client.ts",
+                range: { start: 26, end: 52 },
+                bindings: [],
+              },
+            ],
+          }
+        : m,
+    ),
+  };
+
+  const curEval = evaluateGuardrails(current, rules);
+  assert.equal(curEval.violations.length, 1);
+  assert.equal(curEval.requiredViolations, 1);
+
+  const diff = diffArchitectures(base, current, "HEAD~1", "Working tree", rules);
+  assert.equal(diff.counts.newBoundaryViolations, 1);
+  assert.equal(diff.newBoundaryViolations[0]?.fromPath, "apps/web/src/ui/button.tsx");
+  assert.equal(diff.newBoundaryViolations[0]?.toPath, "apps/web/src/db/client.ts");
+
+  const prBrief = exportArchitectureMarkdown(current, intent, folders, [], diff);
+  assert.match(prBrief, /### New Boundary Violations/);
+  assert.match(prBrief, /UI must not import DB client directly/);
+
+  const policyJson = JSON.parse(formatCodemapPolicyJson(rules)) as {
+    version: number;
+    boundaries: { from: string; to: string; level: string }[];
+  };
+  assert.equal(policyJson.version, 1);
+  assert.equal(policyJson.boundaries[0]?.from, "apps/web/src/ui");
+  assert.equal(policyJson.boundaries[0]?.to, "apps/web/src/db");
 });

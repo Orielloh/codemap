@@ -80,11 +80,18 @@ function reportResult(repository: string, args: readonly string[]): string {
     const baseAnalysis = config
       ? new TypeScriptProject(repository, config).analyze(baseSnapshot.files)
       : new PolyglotProject(repository).analyze(baseSnapshot.files);
+    const boundaries = analysis.diagnostics().boundaries.map(({ from, to, level, reason }) => ({
+      from,
+      to,
+      level,
+      reason,
+    }));
     diff = diffArchitectures(
       baseAnalysis.index,
       analysis.index,
       baseSnapshot.label,
       refs?.dirty ? "Working tree" : "Current",
+      boundaries,
     );
   }
 

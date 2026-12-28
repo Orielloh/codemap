@@ -3,17 +3,23 @@ import { posix } from "node:path";
 
 export {
   type ArchitectureDiff,
+  type BoundaryRule,
+  type BoundaryViolation,
   diffArchitectures,
   type ExecutionEvent,
+  evaluateGuardrails,
   exportArchitectureMarkdown,
   exportFeatureMarkdown,
   exportLogicMarkdown,
+  formatCodemapPolicyJson,
   formatRefactorBrief,
+  type GuardrailReport,
   type MoveProposal,
   type RefactorPlan,
   recommendMoveTargets,
   renderArchitectureSvg,
   simulateFolderRefactor,
+  suggestStarterGuardrails,
 } from "@codemap/air";
 export { prepareExecution } from "./execution.js";
 

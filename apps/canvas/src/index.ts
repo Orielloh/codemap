@@ -69,6 +69,23 @@ const panel = inspector(
   (fileId) => void openFileDepth(fileId),
   (fileId, symbolId) => void openFunctionDepth(fileId, symbolId),
   (fileId, suggestedFolder) => openRefactor(fileId, suggestedFolder),
+  (fromScope, toScope) => {
+    if (!graph) return;
+    refactor.close();
+    guide.close();
+    changes.close();
+    features.close();
+    investigation.close();
+    panel.close();
+    if (list || depth.level === "file" || depth.level === "function" || worldExpanded) {
+      list = false;
+      worldExpanded = false;
+      depth = { level: "world" };
+      page = 0;
+      render(true);
+    }
+    void health.open(graph, { tab: "guardrails", prefill: { from: fromScope, to: toScope } });
+  },
 );
 const proposals = sandbox();
 
@@ -410,33 +427,41 @@ const investigation = tracePanel((selection) => {
   }
   canvas.highlight(selection);
 });
-const health = healthPanel(panel, beginTrace, (review) => {
-  if (graph && review) {
-    if (depth.level === "file" || depth.level === "function" || worldExpanded) {
-      worldExpanded = false;
-      depth = { level: "world" };
-      render(true);
-    }
-    const first = review.finding.modules[0];
-    const owner = first && graph.owners.get(first);
-    const focusKey = currentGroupKey();
-    if (owner) {
-      const detail =
-        focusKey === owner.key &&
-        review.finding.modules.every((id) => graph?.owners.get(id) === owner);
-      const position = detail
-        ? owner.files.findIndex((file) => file.id === first)
-        : [...graph.groups.values()].indexOf(owner);
-      const next = Math.floor(position / pageSize);
-      if ((focusKey && !detail) || page !== next) {
-        if (!detail) depth = { level: "world" };
-        page = next;
+const health = healthPanel(
+  panel,
+  beginTrace,
+  (review) => {
+    if (graph && review) {
+      if (depth.level === "file" || depth.level === "function" || worldExpanded) {
+        worldExpanded = false;
+        depth = { level: "world" };
         render(true);
       }
+      const first = review.finding.modules[0];
+      const owner = first && graph.owners.get(first);
+      const focusKey = currentGroupKey();
+      if (owner) {
+        const detail =
+          focusKey === owner.key &&
+          review.finding.modules.every((id) => graph?.owners.get(id) === owner);
+        const position = detail
+          ? owner.files.findIndex((file) => file.id === first)
+          : [...graph.groups.values()].indexOf(owner);
+        const next = Math.floor(position / pageSize);
+        if ((focusKey && !detail) || page !== next) {
+          if (!detail) depth = { level: "world" };
+          page = next;
+          render(true);
+        }
+      }
     }
-  }
-  canvas.review(review?.participants.size ? review : undefined);
-});
+    canvas.review(review?.participants.size ? review : undefined);
+  },
+  (overlay) => {
+    canvas.guardrailOverlay(overlay);
+  },
+  () => flow,
+);
 get("health").onclick = () => {
   if (!graph) return;
   if (health.active()) {
@@ -817,6 +842,7 @@ get("flow-dir").onclick = () => {
   panel.close();
   render(true);
   if (changes.active()) changes.refreshOverlay();
+  if (health.active()) health.refreshGuardrails();
 };
 get("plain-english").onclick = () => {
   plainEnglish = !plainEnglish;

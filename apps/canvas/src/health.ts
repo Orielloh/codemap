@@ -1,5 +1,6 @@
 import { button, el, get } from "./dom.js";
-import type { Graph } from "./graph.js";
+import type { FlowDirection, Graph } from "./graph.js";
+import { type GuardrailOverlay, guardrailsView } from "./guardrails-view.js";
 import {
   categories,
   type HealthModel,
@@ -155,15 +156,48 @@ export function healthPanel(
   panel: Inspector,
   begin: (id: string) => void,
   highlight: (review: Review | undefined) => void,
+  onGuardrailOverlay?: (overlay: GuardrailOverlay | undefined) => void,
+  currentFlow: () => FlowDirection = () => "provides",
 ) {
   const pane = get("diagnostics"),
     summary = get("health-summary"),
     list = get("findings"),
+    filtersEl = get("health-filters"),
+    guardrailsEl = get("health-guardrails"),
+    issuesTabBtn = get("health-tab-issues"),
+    guardrailsTabBtn = get("health-tab-guardrails"),
     toggle = get("health");
   const results = get("health-results");
   let request: AbortController | undefined;
   let model: HealthModel | undefined;
+  let tab: "issues" | "guardrails" = "issues";
+  const guardrails = guardrailsView(guardrailsEl, {
+    onOverlay(overlay) {
+      onGuardrailOverlay?.(overlay);
+    },
+    currentFlow,
+  });
   const active = () => !pane.hidden;
+  function setTab(next: "issues" | "guardrails") {
+    tab = next;
+    const isIssues = tab === "issues";
+    issuesTabBtn.setAttribute("aria-pressed", String(isIssues));
+    guardrailsTabBtn.setAttribute("aria-pressed", String(!isIssues));
+    filtersEl.hidden = !isIssues;
+    summary.hidden = !isIssues;
+    list.hidden = !isIssues;
+    guardrailsEl.hidden = isIssues;
+    if (isIssues) {
+      guardrails.clearOverlay();
+    } else {
+      panel.close();
+      highlight(undefined);
+      clearSelection();
+      if (model) guardrails.render();
+    }
+  }
+  issuesTabBtn.onclick = () => setTab("issues");
+  guardrailsTabBtn.onclick = () => setTab("guardrails");
   function mapMode(show: boolean) {
     pane.classList.toggle("map-open", show);
     results.hidden = !show;
@@ -176,8 +210,9 @@ export function healthPanel(
     mapMode(false);
     panel.close();
     highlight(undefined);
+    guardrails.clearOverlay();
     list.replaceChildren();
-    get("health-filters").replaceChildren();
+    filtersEl.replaceChildren();
     toggle.setAttribute("aria-pressed", "false");
     toggle.focus({ preventScroll: true });
   }
@@ -223,12 +258,23 @@ export function healthPanel(
     }
     append();
   }
-  async function open(graph: Graph) {
+  async function open(
+    graph: Graph,
+    opts?: {
+      readonly tab?: "issues" | "guardrails";
+      readonly prefill?: { readonly from: string; readonly to: string };
+    },
+  ) {
     request?.abort();
     const controller = new AbortController();
     request = controller;
     pane.hidden = false;
     toggle.setAttribute("aria-pressed", "true");
+    setTab(opts?.tab ?? "issues");
+    if (opts?.prefill) {
+      guardrails.load(graph, [], false);
+      guardrails.prefill(opts.prefill.from, opts.prefill.to);
+    }
     get("exit-health").focus();
     summary.textContent = "Analyzing the current revision…";
     list.replaceChildren();
@@ -239,10 +285,20 @@ export function healthPanel(
       model = data;
       const initial = filters(data, (items) => display(data, items));
       display(data, initial);
+      guardrails.load(
+        graph,
+        report.boundaries.map(({ from, to, level, reason }) => ({ from, to, level, reason })),
+      );
+      if (opts?.prefill) {
+        setTab("guardrails");
+        guardrails.prefill(opts.prefill.from, opts.prefill.to);
+      } else if (tab === "issues") {
+        guardrails.clearOverlay();
+      }
     } catch (error) {
       if (controller.signal.aborted) return;
       summary.textContent = error instanceof Error ? error.message : "Diagnostics unavailable.";
-      list.replaceChildren(button("Retry", () => open(graph), "link"));
+      list.replaceChildren(button("Retry", () => open(graph, opts), "link"));
     }
   }
   get("exit-health").onclick = close;
@@ -272,5 +328,13 @@ export function healthPanel(
     };
     show();
   }
-  return { active, open, close, inspect };
+  return {
+    active,
+    open,
+    close,
+    inspect,
+    refreshGuardrails() {
+      if (active() && tab === "guardrails") guardrails.refreshOverlay();
+    },
+  };
 }

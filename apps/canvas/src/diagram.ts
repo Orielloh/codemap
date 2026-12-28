@@ -21,6 +21,7 @@ import {
   portraitWidth,
   width,
 } from "./graph.js";
+import type { GuardrailOverlay } from "./guardrails-view.js";
 import type { Review } from "./health-model.js";
 import { routes } from "./routes.js";
 
@@ -65,6 +66,7 @@ export function diagram(actions: Actions) {
   let selection: TraceSelection | undefined;
   let review: Review | undefined;
   let diff: DiffOverlay | undefined;
+  let guardrail: GuardrailOverlay | undefined;
   let spotlightKeys: ReadonlySet<string> | undefined;
   let boxes = new Map<string, Box>();
   let folderFrames: FolderFrame[] = [];
@@ -220,7 +222,7 @@ export function diagram(actions: Actions) {
   }
   let hovered: string | undefined;
   function updateHover(key?: string) {
-    if (selection || review || diff || spotlightKeys) key = undefined;
+    if (selection || review || diff || guardrail || spotlightKeys) key = undefined;
     if (hovered === key) return;
     hovered = key;
     const neighbors = new Set<string>();
@@ -292,9 +294,12 @@ export function diagram(actions: Actions) {
       const diffAddedEdge = !calls && !!diff?.addedEdges.has(diffEdgeKey);
       const diffCrossEdge = !calls && !!diff?.crossFolderAddedEdges.has(diffEdgeKey);
       const diffDimEdge = !calls && !!diff && !diffAddedEdge;
+      const guardViolEdge = !calls && !!guardrail?.violatedEdges.has(diffEdgeKey);
+      const guardDimEdge = !calls && !!guardrail && !guardViolEdge;
       const spotDimEdge =
         !calls &&
         !diff &&
+        !guardrail &&
         !!spotlightKeys?.size &&
         !spotlightKeys.has(bundle.from) &&
         !spotlightKeys.has(bundle.to);
@@ -306,17 +311,21 @@ export function diagram(actions: Actions) {
             (calls.active ? " current" : "")
           : review
             ? "wire evidence"
-            : diffCrossEdge
-              ? "wire diff-edge-cross"
-              : diffAddedEdge
-                ? "wire diff-edge-added"
-                : diffDimEdge
-                  ? "wire diff-edge-dim"
-                  : spotDimEdge
-                    ? "wire spotlight-dim"
-                    : crossFolder
-                      ? "wire cross-folder"
-                      : "wire",
+            : guardViolEdge
+              ? "wire guardrail-violation"
+              : guardDimEdge
+                ? "wire guardrail-dim"
+                : diffCrossEdge
+                  ? "wire diff-edge-cross"
+                  : diffAddedEdge
+                    ? "wire diff-edge-added"
+                    : diffDimEdge
+                      ? "wire diff-edge-dim"
+                      : spotDimEdge
+                        ? "wire spotlight-dim"
+                        : crossFolder
+                          ? "wire cross-folder"
+                          : "wire",
         tabindex: 0,
         role: "button",
         "data-from": bundle.from,
@@ -396,12 +405,16 @@ export function diagram(actions: Actions) {
       }
       const isSpot = !!spotlightKeys?.size && (spotlightKeys.has(nodeKey) || childMatch);
       const isSpotDim = !!spotlightKeys?.size && !isSpot;
+      const isGuardViol = !!guardrail?.violatedNodes.has(nodeKey);
+      const isGuardDim = !!guardrail && !isGuardViol;
       nodeEl.classList.toggle("spotlight", isSpot);
       nodeEl.classList.toggle("spotlight-dim", isSpotDim);
+      nodeEl.classList.toggle("guardrail-violated", isGuardViol);
+      nodeEl.classList.toggle("guardrail-dim", isGuardDim);
     }
     world.querySelector(".wires")?.remove();
     world.prepend(layer);
-    if (selection || review || diff || spotlightKeys) updateHover(undefined);
+    if (selection || review || diff || guardrail || spotlightKeys) updateHover(undefined);
     else if (hovered) {
       const key = hovered;
       hovered = undefined;
@@ -802,6 +815,10 @@ export function diagram(actions: Actions) {
     },
     diffOverlay(next: DiffOverlay | undefined) {
       diff = next;
+      if (!customBounds) drawEdges();
+    },
+    guardrailOverlay(next: GuardrailOverlay | undefined) {
+      guardrail = next;
       if (!customBounds) drawEdges();
     },
     spotlight(next: ReadonlySet<string> | undefined) {

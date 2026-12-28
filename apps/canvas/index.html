@@ -57,9 +57,14 @@
   </aside>
   <aside id="diagnostics" aria-label="Architecture health" hidden>
     <div class="bar"><i data-icon="health"></i><strong>Health</strong><button type="button" id="exit-health" title="Close health" aria-label="Close health" data-icon="x"></button></div>
+    <div class="health-tabs" role="tablist" aria-label="Health views">
+      <button type="button" id="health-tab-issues" aria-pressed="true">Issues</button>
+      <button type="button" id="health-tab-guardrails" aria-pressed="false"><i data-icon="shield"></i><span>Guardrails</span></button>
+    </div>
     <div id="health-filters"></div>
     <div id="health-summary" role="status"></div>
     <div id="findings"></div>
+    <div id="health-guardrails" hidden></div>
     <button type="button" id="health-map">View map</button>
   </aside>
   <aside id="diff-panel" aria-label="Architectural changes" hidden>

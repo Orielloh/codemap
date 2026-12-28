@@ -107,6 +107,14 @@ export function diffPanel(actions: DiffPanelActions) {
       el("span", "diff-kpi impacted", `${counts.impactedFeatures} features`),
     );
     summaryEl.append(kpis, el("p", "diff-headline", diff.summary));
+    if (counts.newBoundaryViolations > 0) {
+      const viol = el(
+        "div",
+        "diff-violation-alert",
+        `${counts.newBoundaryViolations} new boundary ${counts.newBoundaryViolations === 1 ? "violation" : "violations"} introduced`,
+      );
+      summaryEl.append(viol);
+    }
     if (counts.newCrossFolderEdges > 0) {
       const warn = el(
         "div",
@@ -117,6 +125,25 @@ export function diffPanel(actions: DiffPanelActions) {
     }
 
     bodyEl.replaceChildren();
+
+    // 0. Newly introduced boundary rule violations
+    if (diff.newBoundaryViolations.length) {
+      bodyEl.append(
+        el(
+          "h3",
+          "diff-section-head",
+          `New boundary violations (${diff.newBoundaryViolations.length})`,
+        ),
+      );
+      for (const v of diff.newBoundaryViolations.slice(0, 12)) {
+        const card = el("div", "diff-violation-card");
+        card.append(
+          el("div", "diff-violation-route", `${v.fromPath} → ${v.toPath}`),
+          el("div", "diff-violation-rule", `${v.rule.level.toUpperCase()}: ${v.rule.reason}`),
+        );
+        bodyEl.append(card);
+      }
+    }
 
     // 1. Impacted Platform Features
     if (diff.impactedFeatures.length) {

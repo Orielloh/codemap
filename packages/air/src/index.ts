@@ -69,6 +69,17 @@ export {
   type FrameworkModuleHint,
 } from "./frameworks.js";
 export {
+  type BoundaryRule,
+  type BoundaryViolation,
+  defaultScopeForPath,
+  type EvaluatedGuardrail,
+  evaluateGuardrails,
+  formatCodemapPolicyJson,
+  type GuardrailReport,
+  type SuggestedGuardrail,
+  suggestStarterGuardrails,
+} from "./guardrails.js";
+export {
   answerMapQuestion,
   buildRepoTour,
   explainLogicNode,

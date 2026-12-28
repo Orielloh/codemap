@@ -78,7 +78,20 @@ export function exportArchitectureMarkdown(
       `| Removed supply links | -${diff.counts.edgesRemoved} |`,
       `| New cross-folder crossings | ${diff.counts.newCrossFolderEdges} |`,
       `| New cross-package crossings | ${diff.counts.newCrossGroupEdges} |`,
+      ...(diff.counts.newBoundaryViolations > 0
+        ? [`| New boundary violations | **${diff.counts.newBoundaryViolations}** |`]
+        : []),
     );
+
+    if (diff.newBoundaryViolations.length) {
+      lines.push("", "### New Boundary Violations");
+      for (const v of diff.newBoundaryViolations.slice(0, 20)) {
+        const badge = v.rule.level === "required" ? "REQUIRED" : "ADVISORY";
+        lines.push(
+          `- **[${badge}]** \`${v.fromPath}\` → \`${v.toPath}\` (rule: \`${v.rule.from}\` ↛ \`${v.rule.to}\` — ${v.rule.reason})`,
+        );
+      }
+    }
 
     const changedMods = diff.modules;
     if (changedMods.length) {

@@ -1,4 +1,9 @@
-import { directoryOf, type IndexedModule, type SourceRange } from "@codemap/air";
+import {
+  defaultScopeForPath,
+  directoryOf,
+  type IndexedModule,
+  type SourceRange,
+} from "@codemap/air";
 import { renderCodeLines } from "./code-view.js";
 import { source } from "./data.js";
 import { button, el, get, icon } from "./dom.js";
@@ -10,6 +15,7 @@ export function inspector(
   openFileLogic?: (fileId: string) => void,
   openFunctionLogic?: (fileId: string, symbolId: string) => void,
   openRefactor?: (fileId: string, suggestedFolder?: string) => void,
+  forbidLink?: (fromScope: string, toScope: string) => void,
 ) {
   const panel = get("inspector"),
     body = get("details");
@@ -166,6 +172,22 @@ export function inspector(
       title,
       links.length === 1 && first ? `Supplied to ${first.from.path}` : "Provider → Consumer",
     );
+    if (forbidLink && first?.to) {
+      const fromScope = defaultScopeForPath(first.from.path);
+      const toScope = defaultScopeForPath(first.to.path);
+      if (fromScope !== toScope) {
+        const actions = el("div", "inspector-actions");
+        actions.append(
+          button(
+            `Forbid ${fromScope} ↛ ${toScope}`,
+            () => forbidLink(fromScope, toScope),
+            "forbid-link-btn",
+            "shield",
+          ),
+        );
+        body.append(actions);
+      }
+    }
     section("Imports & exports", links, (link) => dependency(graph, link));
   }
   function inspect(graph: Graph, file: IndexedModule, symbolId?: string, back?: () => void) {

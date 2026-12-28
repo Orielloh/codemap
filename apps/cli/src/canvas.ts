@@ -257,11 +257,15 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
           current.analysis.index.config,
         );
         const baseIndex = baseProject.index(snapshot.files);
+        const boundaries = current.analysis
+          .diagnostics()
+          .boundaries.map(({ from, to, level, reason }) => ({ from, to, level, reason }));
         const diff = diffArchitectures(
           baseIndex,
           current.analysis.index,
           snapshot.label,
           refsInfo?.dirty ? "Working tree" : "Current",
+          boundaries,
         );
         const payload = JSON.stringify(diff);
         if (current.diffs.size > 12) current.diffs.clear();

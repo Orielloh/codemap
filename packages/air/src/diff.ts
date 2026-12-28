@@ -4,6 +4,7 @@ import {
   featureEvolutionLimit,
 } from "./feature-map.js";
 import { directoryOf } from "./folders.js";
+import { type BoundaryRule, type BoundaryViolation, evaluateGuardrails } from "./guardrails.js";
 import { analyzeArchitectureIntent, groupKeyOf } from "./intent.js";
 import type { IndexedModule, ProjectIndex } from "./project.js";
 
@@ -67,11 +68,13 @@ export interface ArchitectureDiff {
     readonly newCrossFolderEdges: number;
     readonly newCrossGroupEdges: number;
     readonly impactedFeatures: number;
+    readonly newBoundaryViolations: number;
   };
   readonly summary: string;
   readonly modules: readonly ModuleDiff[];
   readonly edges: readonly EdgeDiff[];
   readonly impactedFeatures: readonly ImpactedFeature[];
+  readonly newBoundaryViolations: readonly BoundaryViolation[];
 }
 
 function basename(path: string) {
@@ -116,6 +119,7 @@ export function diffArchitectures(
   currentIndex: ProjectIndex,
   baseLabel: string,
   currentLabel = "Current",
+  boundaries: readonly BoundaryRule[] = [],
 ): ArchitectureDiff {
   const baseById = new Map(baseIndex.modules.map((m) => [m.id, m]));
   const curById = new Map(currentIndex.modules.map((m) => [m.id, m]));
@@ -385,9 +389,21 @@ export function diffArchitectures(
   const newCrossFolderEdges = edgeDiffs.filter((e) => e.status === "added" && e.crossFolder).length;
   const newCrossGroupEdges = edgeDiffs.filter((e) => e.status === "added" && e.crossGroup).length;
 
+  let newBoundaryViolations: BoundaryViolation[] = [];
+  if (boundaries.length) {
+    const baseReport = evaluateGuardrails(baseIndex, boundaries);
+    const curReport = evaluateGuardrails(currentIndex, boundaries);
+    const baseKeys = new Set(
+      baseReport.violations.map((v) => `${v.ruleIndex}\0${v.fromPath}\0${v.toPath}`),
+    );
+    newBoundaryViolations = curReport.violations.filter(
+      (v) => !baseKeys.has(`${v.ruleIndex}\0${v.fromPath}\0${v.toPath}`),
+    );
+  }
+
   const totalChanged = modulesAdded + modulesModified + modulesRemoved;
   const summary = totalChanged
-    ? `${plural(totalChanged, "file")} changed (+${modulesAdded} / ~${modulesModified} / -${modulesRemoved}), ${plural(impactedFeatures.length, "feature")} impacted${newCrossFolderEdges ? `, ${plural(newCrossFolderEdges, "new cross-folder link")}` : ""}.`
+    ? `${plural(totalChanged, "file")} changed (+${modulesAdded} / ~${modulesModified} / -${modulesRemoved}), ${plural(impactedFeatures.length, "feature")} impacted${newCrossFolderEdges ? `, ${plural(newCrossFolderEdges, "new cross-folder link")}` : ""}${newBoundaryViolations.length ? `, ${plural(newBoundaryViolations.length, "new boundary violation")}` : ""}.`
     : `No architectural changes between ${baseLabel} and ${currentLabel}.`;
 
   return {
@@ -406,10 +422,12 @@ export function diffArchitectures(
       newCrossFolderEdges,
       newCrossGroupEdges,
       impactedFeatures: impactedFeatures.length,
+      newBoundaryViolations: newBoundaryViolations.length,
     },
     summary,
     modules: moduleDiffs,
     edges: edgeDiffs,
     impactedFeatures,
+    newBoundaryViolations,
   };
 }
