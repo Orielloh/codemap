@@ -319,7 +319,7 @@ function collectUpstreamClosure(
   return { ids, truncated };
 }
 
-export const featureEvolutionLimit = 48;
+export const featureEvolutionLimit = 80;
 
 /**
  * Automatically discovers a complete directory of platform features across any
@@ -339,7 +339,7 @@ export function discoverPlatformFeatures(
   const seenKeys = new Set<string>();
 
   const summarize = (mod: IndexedModule) => {
-    const { ids } = collectUpstreamClosure(byId, mod.id, featureEvolutionLimit);
+    const { ids } = collectUpstreamClosure(byId, mod.id, Number.POSITIVE_INFINITY);
     const folders = new Set<string>();
     for (const id of ids) {
       const m = byId.get(id);

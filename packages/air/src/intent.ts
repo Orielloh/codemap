@@ -156,11 +156,21 @@ export function analyzeArchitectureIntent(
       const roleFromPolicy = declaredRole.get(file.id);
       const isTestFile =
         isTestGroup ||
-        /\.(test|spec)\.[jt]sx?$/i.test(base) ||
-        /^test_.*\.py$|_test\.py$/i.test(base);
+        /(^|\/)(test|tests|__tests__|spec|specs|__mocks__|fixtures?)\//i.test(file.path) ||
+        /\.(test|spec|stories)\.[jt]sx?$/i.test(base) ||
+        /^test_.*\.py$|_test\.py$|_test\.go$/i.test(base);
       const isBenchFile = isBenchGroup || /benchmark/i.test(file.path);
-      const isIndexName = /^(index\.[jt]sx?|__init__\.py)$/i.test(base);
-      const isPyEntryName = /^(main|app|server|manage|cli|wsgi|asgi)\.py$/i.test(base);
+      const isIndexName = /^(index\.[jt]sx?|__init__\.py|mod\.rs|lib\.rs)$/i.test(base);
+      const fileDir = file.path.includes("/")
+        ? file.path.slice(0, file.path.lastIndexOf("/"))
+        : ".";
+      const isGroupRootFile = gKey === "." || fileDir === gKey || fileDir === `${gKey}/src`;
+      const isExplicitEntryName =
+        /^(main|app|server|manage|cli|wsgi|asgi|__main__)\.py$/i.test(base) ||
+        /^(main|app|server|cli|entry|bootstrap)\.[cm]?[jt]sx?$/i.test(base) ||
+        /(?:^|[-_])worker\.[cm]?[jt]sx?$/i.test(base) ||
+        /[a-z]Worker\.[cm]?[jt]sx?$/.test(base) ||
+        /^(main\.go|main\.rs)$/i.test(base);
 
       let role: ModuleRole = "feature";
       if (isTestFile) {
@@ -168,14 +178,15 @@ export function analyzeArchitectureIntent(
       } else if (isBenchFile) {
         role = "benchmark";
       } else if (
-        (isIndexName && (extIn.size > 0 || reExports > 0)) ||
-        (reExports >= 2 && extIn.size > 0)
+        (isIndexName && isGroupRootFile && (extIn.size > 0 || reExports > 0)) ||
+        (reExports >= 2 && extIn.size > 0 && isGroupRootFile)
       ) {
         role = "main-export";
       } else if (
         roleFromPolicy === "external" ||
-        ((isIndexName || isPyEntryName) && inSet.size === 0 && outSet.size > 0) ||
-        (inSet.size === 0 && outSet.size >= 2 && gKey.startsWith("apps/"))
+        isExplicitEntryName ||
+        (isIndexName && inSet.size === 0 && outSet.size > 0) ||
+        (inSet.size === 0 && outSet.size >= 2 && /^(apps|artifacts|services|packages)\//.test(gKey))
       ) {
         role = "entry-point";
       } else if (inSet.size >= 3 || extIn.size >= 2) {
@@ -184,6 +195,7 @@ export function analyzeArchitectureIntent(
 
       const importance =
         (role === "main-export" ? 40 : role === "entry-point" ? 30 : role === "core-hub" ? 20 : 0) +
+        (isExplicitEntryName ? 12 : 0) +
         extIn.size * 5 +
         inSet.size * 3 +
         reExports * 4 +

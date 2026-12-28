@@ -4,6 +4,8 @@ import type { IndexedModule, ProjectIndex } from "./project.js";
 
 export type CohesionGrade = "high" | "mixed" | "low" | "isolated";
 
+export type FolderArchetype = "domain" | "shared-library" | "registry" | "generated" | "tests";
+
 export interface PlacementCandidate {
   readonly moduleId: string;
   readonly path: string;
@@ -15,11 +17,19 @@ export interface PlacementCandidate {
   readonly reason: string;
 }
 
+export interface FolderSubcluster {
+  readonly prefix: string;
+  readonly count: number;
+  readonly modules: readonly string[];
+}
+
 export interface FolderBoundary {
   readonly path: string;
   readonly name: string;
   readonly parent: string | null;
+  readonly archetype: FolderArchetype;
   readonly modules: readonly string[];
+  readonly subclusters: readonly FolderSubcluster[];
   readonly internalLinks: number;
   readonly incomingLinks: number;
   readonly outgoingLinks: number;
@@ -55,8 +65,126 @@ function leafName(folder: string, fallback: string): string {
   return i >= 0 ? folder.slice(i + 1) : folder;
 }
 
-function isNonProductionFolder(folder: string): boolean {
-  return /(^|\/)(test|tests|__tests__|spec|specs|bench|benchmarks|fixtures?)$/i.test(folder);
+export function isTestOrBenchPath(path: string): boolean {
+  return (
+    /(^|\/)(test|tests|__tests__|spec|specs|__mocks__|bench|benchmarks|fixtures?)(\/|$)/i.test(
+      path,
+    ) ||
+    /\.(test|spec|stories)\.[cm]?[jt]sx?$/i.test(path) ||
+    /(^|\/)(test_.*\.py|.*_test\.py|.*_test\.go)$/i.test(path)
+  );
+}
+
+export function isGeneratedPath(path: string): boolean {
+  return (
+    /(^|\/)(generated|__generated__|codegen|gen)(\/|$)/i.test(path) ||
+    /\.(gen|generated|g)\.[cm]?[jt]sx?$/i.test(path) ||
+    /(_pb2?\.py|\.pb\.go)$/i.test(path)
+  );
+}
+
+function isSharedLibraryFolder(folder: string): boolean {
+  return /(^|\/)(components\/ui|ui|primitives|icons|design-system|atoms|widgets|types|schemas|models|contracts|constants|enums|tokens|hooks)$/i.test(
+    folder,
+  );
+}
+
+function isRegistryFolder(folder: string): boolean {
+  return /(^|\/)(pages|routes|tabs|screens|views|controllers|handlers|commands|endpoints|migrations|seeds|prompts|skills|plugins|workers|jobs)(\/|$)/i.test(
+    folder,
+  );
+}
+
+function isOrchestratorPath(path: string): boolean {
+  const base = path.includes("/") ? path.slice(path.lastIndexOf("/") + 1) : path;
+  return (
+    /^(App|main|app|server|index|cli|entry|bootstrap)\.[cm]?[jt]sx?$/i.test(base) ||
+    /(?:^|[-_])worker\.[cm]?[jt]sx?$/i.test(base) ||
+    /[a-z]Worker\.[cm]?[jt]sx?$/.test(base) ||
+    /^(main|app|server|wsgi|asgi|manage|cli|__init__|__main__)\.py$/i.test(base) ||
+    /^(main\.go|main\.rs|lib\.rs|mod\.rs)$/i.test(base)
+  );
+}
+
+function classifyFolderArchetype(
+  folderPath: string,
+  members: readonly string[],
+  byId: ReadonlyMap<string, IndexedModule>,
+  incomingLinks: number,
+): FolderArchetype {
+  if (isTestOrBenchPath(folderPath)) return "tests";
+  if (members.length > 0 && members.every((id) => isTestOrBenchPath(byId.get(id)?.path ?? ""))) {
+    return "tests";
+  }
+  if (isGeneratedPath(folderPath)) return "generated";
+  if (members.length > 0 && members.every((id) => isGeneratedPath(byId.get(id)?.path ?? ""))) {
+    return "generated";
+  }
+  if (isSharedLibraryFolder(folderPath)) return "shared-library";
+  if (isRegistryFolder(folderPath)) return "registry";
+  // High fan-in utility/primitive folders that supply many external consumers are shared libraries.
+  if (members.length >= 4 && incomingLinks >= members.length * 3) {
+    return "shared-library";
+  }
+  return "domain";
+}
+
+const genericPrefixStopwords = new Set([
+  "index",
+  "main",
+  "app",
+  "util",
+  "utils",
+  "helper",
+  "helpers",
+  "common",
+  "shared",
+  "base",
+  "core",
+  "type",
+  "types",
+  "test",
+  "spec",
+  "use",
+  "get",
+  "set",
+  "create",
+  "make",
+]);
+
+function domainPrefixOf(filePath: string): string | null {
+  const base = filePath.includes("/") ? filePath.slice(filePath.lastIndexOf("/") + 1) : filePath;
+  const stem = base.replace(/\.(?:[cm]?[jt]sx?|py|go|rs)$/i, "");
+  // Split kebab-case, snake_case, dot.case, or camelCase leading token.
+  const firstToken = stem
+    .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+    .split(/[-_.]+/)
+    .find((t) => t.length >= 3);
+  if (!firstToken) return null;
+  const norm = firstToken.toLowerCase();
+  return genericPrefixStopwords.has(norm) ? null : norm;
+}
+
+function detectDomainSubclusters(
+  members: readonly string[],
+  byId: ReadonlyMap<string, IndexedModule>,
+): readonly FolderSubcluster[] {
+  if (members.length < 16) return [];
+  const groups = new Map<string, string[]>();
+  for (const id of members) {
+    const path = byId.get(id)?.path;
+    if (!path || isTestOrBenchPath(path)) continue;
+    const prefix = domainPrefixOf(path);
+    if (!prefix) continue;
+    const list = groups.get(prefix) ?? [];
+    list.push(id);
+    groups.set(prefix, list);
+  }
+  return [...groups.entries()]
+    .filter(([, ids]) => ids.length >= 3)
+    .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+    .slice(0, 16)
+    .map(([prefix, ids]) => ({ prefix, count: ids.length, modules: ids }));
 }
 
 function plural(n: number, singular: string, many = `${singular}s`) {
@@ -119,11 +247,24 @@ export function analyzeFolderBoundaries(
       }
     }
 
+    const archetype = classifyFolderArchetype(folderPath, members, byId, incomingLinks);
     const totalLinks = internalLinks + outgoingLinks + incomingLinks;
     const cohesion = totalLinks > 0 ? Math.round((internalLinks / totalLinks) * 100) : null;
     let cohesionGrade: CohesionGrade;
     let cohesionLabel: string;
-    if (cohesion === null) {
+    if (archetype === "tests") {
+      cohesionGrade = "isolated";
+      cohesionLabel = "Test suite";
+    } else if (archetype === "generated") {
+      cohesionGrade = "high";
+      cohesionLabel = "Generated code";
+    } else if (archetype === "shared-library" && incomingLinks > 0) {
+      cohesionGrade = "high";
+      cohesionLabel = `Shared library (${incomingLinks} uses)`;
+    } else if (archetype === "registry" && totalLinks > 0) {
+      cohesionGrade = "mixed";
+      cohesionLabel = "Entry registry";
+    } else if (cohesion === null) {
       cohesionGrade = "isolated";
       cohesionLabel = "Standalone";
     } else if (cohesion >= 60) {
@@ -143,20 +284,22 @@ export function analyzeFolderBoundaries(
     ]).length;
 
     const folderMisplaced: PlacementCandidate[] = [];
-    const folderIsTestOrBench = isNonProductionFolder(folderPath);
 
-    if (!folderIsTestOrBench && members.length >= 2) {
+    if (archetype === "domain" && members.length >= 2) {
       for (const id of members) {
         const mod = byId.get(id);
         const modIntent = intent.modules[id];
         if (!mod) continue;
-        // Never flag tests, benchmarks, package public barrels, or runnable entry points.
+        // Never flag tests, benchmarks, generated files, public barrels, or orchestrator entrypoints.
         if (
-          modIntent &&
-          (modIntent.role === "test" ||
-            modIntent.role === "benchmark" ||
-            modIntent.role === "main-export" ||
-            modIntent.role === "entry-point")
+          isTestOrBenchPath(mod.path) ||
+          isGeneratedPath(mod.path) ||
+          isOrchestratorPath(mod.path) ||
+          (modIntent &&
+            (modIntent.role === "test" ||
+              modIntent.role === "benchmark" ||
+              modIntent.role === "main-export" ||
+              modIntent.role === "entry-point"))
         ) {
           continue;
         }
@@ -168,11 +311,13 @@ export function analyzeFolderBoundaries(
         >();
 
         for (const consumerId of incoming.get(id) ?? []) {
+          const consumerPath = byId.get(consumerId)?.path ?? "";
+          if (isTestOrBenchPath(consumerPath) || isGeneratedPath(consumerPath)) continue;
           const cf = folderOf.get(consumerId);
           if (!cf) continue;
           if (cf === folderPath) {
             sameFolderNeighbors.add(consumerId);
-          } else if (!isNonProductionFolder(cf)) {
+          } else if (!isTestOrBenchPath(cf) && !isGeneratedPath(cf)) {
             const entry = externalByFolder.get(cf) ?? {
               supplies: new Set<string>(),
               depends: new Set<string>(),
@@ -185,11 +330,13 @@ export function analyzeFolderBoundaries(
         }
 
         for (const depId of outgoing.get(id) ?? []) {
+          const depPath = byId.get(depId)?.path ?? "";
+          if (isTestOrBenchPath(depPath) || isGeneratedPath(depPath)) continue;
           const df = folderOf.get(depId);
           if (!df) continue;
           if (df === folderPath) {
             sameFolderNeighbors.add(depId);
-          } else if (!isNonProductionFolder(df)) {
+          } else if (!isTestOrBenchPath(df) && !isGeneratedPath(df)) {
             const entry = externalByFolder.get(df) ?? {
               supplies: new Set<string>(),
               depends: new Set<string>(),
@@ -265,7 +412,9 @@ export function analyzeFolderBoundaries(
       path: folderPath,
       name: leafName(folderPath, index.repository),
       parent: parentOf(folderPath),
+      archetype,
       modules: members,
+      subclusters: detectDomainSubclusters(members, byId),
       internalLinks,
       incomingLinks,
       outgoingLinks,

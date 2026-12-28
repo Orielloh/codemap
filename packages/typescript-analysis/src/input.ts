@@ -41,7 +41,12 @@ export function isPythonManifest(path: string): boolean {
   return (
     base === "pyproject.toml" ||
     base === "requirements.txt" ||
-    /^requirements[-_.].+\.txt$/.test(base)
+    /^requirements[-_.].+\.txt$/.test(base) ||
+    base === "pytest.ini" ||
+    base === "setup.py" ||
+    base === "setup.cfg" ||
+    base === "pipfile" ||
+    base === "manage.py"
   );
 }
 
@@ -68,6 +73,7 @@ export function isProjectConfig(path: string): boolean {
 export function isProjectInput(path: string): boolean {
   return (
     path === "codemap.json" ||
+    path === "pnpm-workspace.yaml" ||
     isTypeScriptSource(path) ||
     isProjectConfig(path) ||
     posix.basename(path) === "package.json"

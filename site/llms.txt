@@ -1,21 +1,22 @@
 # CodeMap — Agent & Developer Reference (llms.txt)
 
-> CodeMap is a local-first, deterministic spatial architecture tool ("Google Maps for code") and MCP server for TypeScript, JavaScript, Python, Go, and Rust repositories.
+> CodeMap (`codemap-dev`) is a local-first, deterministic spatial architecture tool ("Google Maps for code") and 14-tool MCP server for TypeScript, JavaScript, Python, Go, and Rust repositories — with live AI-driven canvas tours.
 
 - Live Interactive Demo: https://codemap.codemap-f74.workers.dev/app/
 - Documentation: https://codemap.codemap-f74.workers.dev/docs/
 - GitHub Repository: https://github.com/Orielloh/codemap
 - npm Package: https://www.npmjs.com/package/codemap-dev
-- Ready-to-use AGENTS.md snippet: https://codemap.codemap-f74.workers.dev/agent-instructions.md
+- Full Agent Operating Manual (copy into AGENTS.md / CLAUDE.md): https://codemap.codemap-f74.workers.dev/agent-instructions.md
 
 ## Install & Run Locally (Node.js 20.11+)
 
 ```sh
-# Open live visual architecture map for current directory
+# Open live visual architecture map for current directory (auto-unifies multi-tsconfig monorepos & nested Python/Go/Rust services)
 npx codemap-dev
 
-# Map a specific local directory or public GitHub repository
+# Map a specific local directory, monorepo subfolder, explicit tsconfig, or public GitHub repository
 npx codemap-dev ./path/to/repo
+npx codemap-dev ./path/to/repo ./path/to/tsconfig.json
 npx codemap-dev https://github.com/owner/repo
 
 # Start Greenfield Blueprint Studio on an empty or existing folder
@@ -35,7 +36,7 @@ npx codemap-dev report --svg > architecture.svg
 npx codemap-dev hooks install
 ```
 
-## Connect CodeMap MCP Server
+## Connect CodeMap MCP Server (14 Deterministic Tools)
 
 ### Claude Code
 ```sh
@@ -54,25 +55,32 @@ claude mcp add codemap -- npx -y codemap-dev mcp
 }
 ```
 
-## Available MCP Tools (12 Deterministic Tools)
+## Available MCP Tools
 
-1. `codemap_overview` — Bounded repository overview: module counts, folder cohesion grades, misplaced files, and discovered Platform Features.
-2. `codemap_search` — Search modules and symbols by substring and return canonical IDs.
-3. `codemap_inspect_module` — Inspect symbols, exports, incoming dependents, outgoing dependencies, and diagnostics for one file.
+### Architecture Intelligence & Refactoring (9 tools)
+1. `codemap_overview` — Unified monorepo overview: module counts, area roles & `mainModule`, folder cohesion + archetypes (`domain`, `shared-library`, `registry`, `generated`, `tests`), large-folder `subclusters`, and uncapped `platformFeatures`.
+2. `codemap_search` — Case-insensitive module and symbol search returning canonical IDs.
+3. `codemap_inspect_module` — Symbols, exports, incoming dependents, outgoing dependencies, and diagnostic profile for one file.
 4. `codemap_trace` — Static forward, reverse, or two-way call trace with optional backward input slicing.
-5. `codemap_diagnostics` — Architectural diagnostics: boundary violations, circular dependencies, folder cohesion, coupling, structural clones.
+5. `codemap_diagnostics` — Boundary violations, circular dependencies, folder cohesion, coupling, structural clones.
 6. `codemap_impact` — Reverse blast-radius analysis: direct importers, transitive dependents, reverse callers, and impacted workflows.
 7. `codemap_feature_map` — Left-to-right cumulative Feature Evolution across folders from foundations to final user surface.
 8. `codemap_diff` — Architecture diff against a git ref (`HEAD`, `HEAD~1`, `main`, or commit SHA).
-9. `codemap_plan_move` — Read-only folder refactoring simulator: before/after folder cohesion, cross-folder edge deltas, exact import rewrites, and a Markdown brief.
-10. `codemap_blueprint_read` — Read `codemap.blueprint.json`, ordered build sequence, and live Planned vs. Partial vs. Implemented reconciliation.
-11. `codemap_blueprint_upsert` — Collaboratively create or update `codemap.blueprint.json` (layers, planned modules, planned functions, supply links, boundary guardrails) live on the canvas.
-12. `codemap_blueprint_verify` — Verify actual code against `codemap.blueprint.json`: completion %, missing functions/links, unplanned file drift, boundary violations, and next recommended module to build.
+9. `codemap_plan_move` — Read-only folder refactoring simulator: before/after cohesion, exact import rewrites, and a Markdown brief.
 
-## Recommended Agent Workflow
+### Live Canvas Director & Guided Tours (2 tools — Makes the Map Alive)
+10. `codemap_focus` — Fly the user's open browser canvas directly to any altitude (`world`, `area`, `folder`, `module`, `logic` with Plain-English flowcharts, `feature`, `diff`, `blueprint`) with a live on-canvas narration banner.
+11. `codemap_tour` — Push a complete interactive multi-step guided tour (1–12 stops) onto the user's live browser canvas with `Prev / Next / Auto-Play` and Arrow-key navigation.
 
-- **Before exploring or editing unfamiliar code:** Call `codemap_overview` and `codemap_feature_map` instead of grepping blindly across the entire repo.
-- **Before modifying shared modules or exports:** Call `codemap_impact` to see every direct and transitive consumer.
-- **Before moving files across folders:** Call `codemap_plan_move` to check cohesion impact and exact relative import rewrites.
-- **Before starting a new project or major feature:** Co-design `codemap.blueprint.json` with `codemap_blueprint_upsert` (foundations on the left, entry points on the right, boundary rules explicitly declared).
-- **After implementing each module:** Call `codemap_blueprint_verify` and `codemap_diagnostics` to confirm zero boundary violations and zero unplanned drift.
+### Greenfield & Brownfield Blueprints (3 tools)
+12. `codemap_blueprint_read` — Read `codemap.blueprint.json`, ordered build sequence, and live Planned vs. Partial vs. Implemented reconciliation.
+13. `codemap_blueprint_upsert` — Create or update `codemap.blueprint.json` (layers, planned modules, planned functions, supply links, boundary guardrails) live on the canvas.
+14. `codemap_blueprint_verify` — Verify actual code against `codemap.blueprint.json`: completion %, missing contracts, unplanned drift, guardrail violations, and next recommended module.
+
+## How an Agent Should Give a Live Guided Tour
+
+When asked to explain or tour a codebase with CodeMap:
+1. Call `codemap_overview` to identify packages, entry points, and `platformFeatures`.
+2. Call `codemap_feature_map` on the main feature(s) and `codemap_inspect_module` on key files.
+3. Call `codemap_tour` with 4–7 crisp stops walking from `world` -> `area`/`folder` -> `feature` -> `module` -> `logic` (`plainEnglish: true`), so the engineer watches the live CodeMap canvas fly step-by-step while reading your narration.
+4. If the user asks follow-up questions about a specific file or function, call `codemap_focus` to immediately spotlight that file or function flowchart live on their screen.

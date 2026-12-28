@@ -92,7 +92,11 @@ export {
   type CohesionGrade,
   directoryOf,
   type FolderAnalysis,
+  type FolderArchetype,
   type FolderBoundary,
+  type FolderSubcluster,
+  isGeneratedPath,
+  isTestOrBenchPath,
   type PlacementCandidate,
 } from "./folders.js";
 export {

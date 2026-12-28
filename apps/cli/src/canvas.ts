@@ -16,6 +16,12 @@ import {
   readWorkspaceBlueprint,
   writeWorkspaceBlueprint,
 } from "./blueprint-io.js";
+import {
+  type CanvasDirective,
+  readLatestCanvasDirective,
+  registerCanvasSession,
+  unregisterCanvasSession,
+} from "./director-bridge.js";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
 import { writeWorkspaceBoundaries } from "./policy-io.js";
 import { projectPaths } from "./read-selection.js";
@@ -192,6 +198,31 @@ export function startCanvas(options: CanvasStartOptions = {}) {
   const server = createServer((req, res) => {
     void handleRequest(req, res);
   });
+  const sseClients = new Set<ServerResponse>();
+  let latestDirective: CanvasDirective | undefined;
+
+  function broadcastDirective(directive: CanvasDirective) {
+    latestDirective = directive;
+    const payload = `event: directive\ndata: ${JSON.stringify(directive)}\n\n`;
+    for (const client of sseClients) {
+      try {
+        client.write(payload);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  }
+
+  const sseKeepAlive = setInterval(() => {
+    for (const client of sseClients) {
+      try {
+        client.write(": ping\n\n");
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  }, 25_000);
+  sseKeepAlive.unref();
 
   async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     function send(code: number, body: string, type = "text/plain") {
@@ -210,7 +241,8 @@ export function startCanvas(options: CanvasStartOptions = {}) {
       (req.url === "/workspaces/open" ||
         req.url === "/workspaces/new-blueprint" ||
         req.url === "/blueprint" ||
-        req.url === "/policy");
+        req.url === "/policy" ||
+        req.url === "/agent/directive");
     if (
       !address ||
       typeof address === "string" ||
@@ -382,6 +414,40 @@ export function startCanvas(options: CanvasStartOptions = {}) {
             blueprint: written.blueprint,
             reconciliation,
           }),
+          "application/json",
+        );
+      }
+      if (path === "/agent/events" && req.method === "GET") {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.write("event: ready\ndata: {}\n\n");
+        const initial = latestDirective ?? readLatestCanvasDirective(activeWorkspace.rootDir);
+        if (initial) {
+          res.write(`event: directive\ndata: ${JSON.stringify(initial)}\n\n`);
+        }
+        sseClients.add(res);
+        req.on("close", () => {
+          sseClients.delete(res);
+        });
+        return;
+      }
+      if (path === "/agent/directive" && req.method === "POST") {
+        const payload = await readJsonBody(req, 64 * 1024);
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+          return send(400, "Expected a valid CanvasDirective JSON object.");
+        }
+        const rec = payload as Record<string, unknown>;
+        if (rec["kind"] !== "focus" && rec["kind"] !== "tour") {
+          return send(400, "Expected directive kind focus or tour.");
+        }
+        broadcastDirective(payload as CanvasDirective);
+        return send(
+          200,
+          JSON.stringify({ delivered: true, clients: sseClients.size }),
           "application/json",
         );
       }
@@ -561,12 +627,23 @@ export function startCanvas(options: CanvasStartOptions = {}) {
     const address = server.address();
     if (address && typeof address !== "string") {
       const liveUrl = `http://${host}:${address.port}/`;
+      registerCanvasSession(activeWorkspace.rootDir, liveUrl, address.port);
       console.log(`CodeMap at ${liveUrl}`);
       if (shouldAutoOpen) openBrowser(liveUrl);
     }
   });
 
   function shutdown() {
+    clearInterval(sseKeepAlive);
+    for (const client of sseClients) {
+      try {
+        client.end();
+      } catch {
+        // Ignore already-closed SSE responses.
+      }
+    }
+    sseClients.clear();
+    unregisterCanvasSession(activeWorkspace.rootDir);
     watcher?.close();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 500).unref();

@@ -25,14 +25,14 @@ function readVersion(): string {
 const helpText = `CodeMap v${readVersion()} — Google Maps for code (local-first, zero telemetry)
 
 Usage:
-  codemap [dir | github-url] [--port <n>] [--no-open]   Open the live visual architecture map
-  codemap --blueprint [dir] [--port <n>] [--no-open]    Start Greenfield Blueprint Studio in a folder
-  codemap mcp [repo-name] [tsconfig.json]               Run the stdio MCP server for AI agents
-  codemap report [repo-name] [--diff [ref]] [--svg]     Print Markdown/Mermaid PR report or SVG map
-  codemap check [repo-name] [tsconfig.json]             Run architecture diagnostics & guardrails (CI)
-  codemap verify-blueprint [repo-name]                  Verify code against codemap.blueprint.json (CI)
-  codemap hooks [install | uninstall | status]          Manage local pre-push guardrail Git hook
-  codemap --help | --version                            Show help or version
+  codemap [dir | github-url] [tsconfig.json] [--port <n>] [--no-open]   Open live visual map
+  codemap --blueprint [dir] [--port <n>] [--no-open]                    Start Blueprint Studio
+  codemap mcp [repo-name] [tsconfig.json]                               Run stdio MCP server
+  codemap report [repo-name] [--diff [ref]] [--svg]                     Print PR report or SVG
+  codemap check [repo-name] [tsconfig.json]                             Enforce guardrails (CI)
+  codemap verify-blueprint [repo-name]                                  Verify blueprint (CI)
+  codemap hooks [install | uninstall | status]                          Manage pre-push Git hook
+  codemap --help | --version                                            Show help or version
 
 Examples:
   npx codemap-dev                                       Map the current folder in your browser

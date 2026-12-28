@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { AnalysisInputError } from "@codemap/typescript-analysis";
 import { projectPaths, readProject } from "./read-selection.js";
 
@@ -181,6 +181,41 @@ export function resolveWorkspaceTarget(target: string, config?: string): Workspa
   if (!stats.isDirectory()) {
     throw new AnalysisInputError(`Expected a directory path: ${trimmed}`);
   }
+  // If launching on a monorepo subfolder whose tsconfig.json extends/references parent configs (`..`),
+  // mount the enclosing monorepo root with config pinned to the subfolder's tsconfig.json so TS5083 never occurs.
+  if (!config) {
+    const localTsconfig = join(resolved, "tsconfig.json");
+    if (existsSync(localTsconfig)) {
+      try {
+        const raw = readFileSync(localTsconfig, "utf8");
+        if (/"(?:extends|path)"\s*:\s*"\.\.\//.test(raw)) {
+          let cursor = dirname(resolved);
+          for (let depth = 0; depth < 6; depth++) {
+            const hasWorkspaceRoot =
+              existsSync(join(cursor, "pnpm-workspace.yaml")) ||
+              existsSync(join(cursor, "tsconfig.base.json")) ||
+              existsSync(join(cursor, "turbo.json")) ||
+              existsSync(join(cursor, "nx.json"));
+            if (hasWorkspaceRoot) {
+              const relCfg = relative(cursor, localTsconfig).replaceAll("\\", "/");
+              return {
+                rootDir: cursor,
+                name: sanitizeRepoName(basename(resolved)),
+                source: "local",
+                displayTarget: resolved,
+                config: relCfg,
+              };
+            }
+            const next = dirname(cursor);
+            if (next === cursor) break;
+            cursor = next;
+          }
+        }
+      } catch {
+        // Fall through to standard directory open
+      }
+    }
+  }
   return {
     rootDir: resolved,
     name: sanitizeRepoName(basename(resolved)),
@@ -255,6 +290,7 @@ const virtualTsConfig = JSON.stringify(
  * tsconfig.json ONLY when the repository has JS/TS sources and no tsconfig.json.
  */
 export function workspaceIncludesJs(workspace: WorkspaceEntry): boolean {
+  if (existsSync(join(workspace.rootDir, "pnpm-workspace.yaml"))) return true;
   if (workspace.config) {
     const cfgPath = join(workspace.rootDir, workspace.config);
     if (!existsSync(cfgPath)) return false;

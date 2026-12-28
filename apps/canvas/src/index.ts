@@ -20,6 +20,7 @@ import { renderFileInternals, renderFunctionLogic, renderWorldMap } from "./deep
 import { isStaticDemo } from "./demo-adapter.js";
 import { type DiveTarget, diagram } from "./diagram.js";
 import { diffPanel } from "./diff-view.js";
+import { agentDirector, type DirectorStop } from "./director-view.js";
 import { button, el, fileButton, get, icon } from "./dom.js";
 import { type ExportContext, exportModal, snapshotWorldSvg } from "./export-view.js";
 import { featurePanel } from "./feature-view.js";
@@ -1476,7 +1477,85 @@ refresh.onclick = () => {
   if (active) active.abort();
   else void update(true);
 };
-void update();
+
+function executeDirectorStop(stop: DirectorStop) {
+  if (!graph) return;
+  const closeOverlays = () => {
+    build.close();
+    refactor.close();
+    guide.close();
+    changes.close();
+    features.close();
+    health.close();
+    investigation.close();
+    panel.close();
+    list = false;
+  };
+
+  if (stop.view === "blueprint") {
+    closeOverlays();
+    build.open(graph, "blueprint");
+    return;
+  }
+  if (stop.view === "diff") {
+    closeOverlays();
+    void changes.open(graph);
+    return;
+  }
+  if (stop.view === "feature") {
+    closeOverlays();
+    worldExpanded = false;
+    depth = { level: "world" };
+    if (stop.moduleId && graph.files.has(stop.moduleId)) {
+      void features.open(graph, { moduleId: stop.moduleId, title: stop.title });
+    } else {
+      void features.open(graph);
+    }
+    return;
+  }
+  if (stop.view === "logic" && stop.moduleId && graph.files.has(stop.moduleId)) {
+    plainEnglish = stop.plainEnglish ?? true;
+    const file = graph.files.get(stop.moduleId);
+    const symId = stop.symbolId ?? file?.symbols[0]?.id;
+    if (symId) {
+      void openFunctionDepth(stop.moduleId, symId);
+    } else {
+      void openFileDepth(stop.moduleId);
+    }
+    return;
+  }
+  if (stop.view === "module" && stop.moduleId && graph.files.has(stop.moduleId)) {
+    void openFileDepth(stop.moduleId);
+    return;
+  }
+  if (stop.view === "area" || stop.view === "folder") {
+    closeOverlays();
+    showFolders = true;
+    const gKey =
+      stop.groupKey ?? (stop.moduleId ? graph.owners.get(stop.moduleId)?.key : undefined);
+    if (gKey && graph.groups.has(gKey)) {
+      depth = { level: "group", groupKey: gKey };
+      page = 0;
+      render(true);
+      if (stop.moduleId) canvas.spotlight(new Set([stop.moduleId]));
+      return;
+    }
+  }
+  // Default: World Map view with optional spotlight on group/module.
+  closeOverlays();
+  worldExpanded = false;
+  depth = { level: "world" };
+  page = 0;
+  render(true);
+  const spotKey = stop.groupKey ?? stop.moduleId;
+  if (spotKey) canvas.spotlight(new Set([spotKey]));
+}
+
+const director = agentDirector({ executeStop: executeDirectorStop });
+
+void update().then(() => {
+  if (!isStaticDemo()) director.connect();
+});
 if (!isStaticDemo()) {
   setInterval(() => {
     if (!document.hidden && !active) void update();

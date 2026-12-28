@@ -208,6 +208,75 @@ function directoryOfPath(path: string): string {
   return i >= 0 ? path.slice(0, i) : "";
 }
 
+function detectPythonSourceRoots(
+  pyFiles: ReadonlyMap<string, string>,
+  sortedPaths: readonly string[],
+): {
+  readonly roots: readonly string[];
+  readonly manifestByRoot: ReadonlyMap<string, string>;
+} {
+  const roots = new Set<string>(["", "src", "backend", "api", "app", "server"]);
+  const manifestByRoot = new Map<string, string>();
+  const initDirs = new Set<string>();
+
+  for (const p of sortedPaths) {
+    if (/(^|\/)__init__\.py$/i.test(p)) {
+      initDirs.add(directoryOfPath(p));
+    }
+  }
+
+  for (const path of pyFiles.keys()) {
+    const base = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+    const dir = directoryOfPath(path);
+    const isManifest =
+      base === "pyproject.toml" ||
+      base === "requirements.txt" ||
+      /^requirements[-_.].+\.txt$/.test(base) ||
+      base === "pytest.ini" ||
+      base === "setup.py" ||
+      base === "setup.cfg" ||
+      base === "pipfile" ||
+      base === "manage.py";
+    if (isManifest) {
+      roots.add(dir);
+      roots.add(dir ? `${dir}/src` : "src");
+      if (!manifestByRoot.has(dir) || base === "pyproject.toml") {
+        manifestByRoot.set(dir, path);
+      }
+    }
+    if (/^(main|app|server|wsgi|asgi|cli|conftest|__main__)\.py$/i.test(base)) {
+      roots.add(dir);
+    }
+  }
+
+  // Any package dir containing __init__.py whose parent has NO __init__.py implies
+  // that parent directory is a Python sys.path import root (e.g. artifacts/agents-service).
+  for (const pkgDir of initDirs) {
+    if (!pkgDir) continue;
+    const parent = directoryOfPath(pkgDir);
+    if (!initDirs.has(parent)) {
+      roots.add(parent);
+    }
+  }
+
+  for (const p of sortedPaths) {
+    const parts = p.split("/");
+    if (parts.length >= 3 && parts[0]) roots.add(parts[0]);
+  }
+
+  // Deepest roots first so nested sub-services match before outer prefixes.
+  const ordered = [...roots].sort((a, b) => b.length - a.length || a.localeCompare(b));
+  return { roots: ordered, manifestByRoot };
+}
+
+function ownerRootForPythonFile(path: string, roots: readonly string[]): string {
+  for (const r of roots) {
+    if (!r) continue;
+    if (path.startsWith(`${r}/`)) return r;
+  }
+  return "";
+}
+
 function resolvePythonImport(
   fromPath: string,
   specifier: string,
@@ -232,11 +301,26 @@ function resolvePythonImport(
   } else {
     const modPath = specifier.split(".").filter(Boolean).join("/");
     if (!modPath) return null;
-    candidates.push(`${modPath}.py`, `${modPath}/__init__.py`);
+
+    // 1. Prefer enclosing Python source roots (deepest ancestor first, e.g. artifacts/agents-service).
+    const ancestorRoots: string[] = [];
+    const otherRoots: string[] = [];
     for (const prefix of srcRoots) {
-      if (prefix) {
-        candidates.push(`${prefix}/${modPath}.py`, `${prefix}/${modPath}/__init__.py`);
-      }
+      if (!prefix) continue;
+      if (fromPath.startsWith(`${prefix}/`)) ancestorRoots.push(prefix);
+      else otherRoots.push(prefix);
+    }
+    const fromDir = directoryOfPath(fromPath);
+    if (fromDir && !ancestorRoots.includes(fromDir)) {
+      ancestorRoots.push(fromDir);
+    }
+
+    for (const prefix of ancestorRoots) {
+      candidates.push(`${prefix}/${modPath}.py`, `${prefix}/${modPath}/__init__.py`);
+    }
+    candidates.push(`${modPath}.py`, `${modPath}/__init__.py`);
+    for (const prefix of otherRoots) {
+      candidates.push(`${prefix}/${modPath}.py`, `${prefix}/${modPath}/__init__.py`);
     }
   }
 
@@ -392,12 +476,7 @@ export function analyzePythonProject(
 ): ProjectIndex {
   const sortedPaths = [...pyFiles.keys()].filter((p) => /\.py$/i.test(p)).sort();
   const allPaths = new Set(sortedPaths);
-  const srcRoots = new Set<string>(["src", "backend", "api", "app", "server"]);
-  for (const p of sortedPaths) {
-    const parts = p.split("/");
-    if (parts.length >= 3 && parts[0]) srcRoots.add(parts[0]);
-  }
-  const rootsList = [...srcRoots];
+  const { roots: rootsList, manifestByRoot } = detectPythonSourceRoots(pyFiles, sortedPaths);
 
   // Pass 1: extract top-level symbols and exports for every Python module.
   const moduleSymbols = new Map<string, Map<string, string>>();
@@ -469,12 +548,21 @@ export function analyzePythonProject(
 
     imports.forEach((imp, idx) => {
       let targetPath = resolvePythonImport(path, imp.specifier, allPaths, rootsList);
-      // Handle `from . import submodule` where `submodule` is a sibling .py file!
-      if (!targetPath && imp.names.length === 1 && imp.specifier.startsWith(".")) {
-        const subSpec = imp.specifier.endsWith(".")
-          ? `${imp.specifier}${imp.names[0]?.imported ?? ""}`
-          : `${imp.specifier}.${imp.names[0]?.imported ?? ""}`;
-        targetPath = resolvePythonImport(path, subSpec, allPaths, rootsList);
+      // Handle `from . import submodule` or `from pkg import submodule` where `submodule` is a .py file!
+      const isPackageInit = targetPath !== null && /(^|\/)__init__\.py$/i.test(targetPath);
+      if ((!targetPath || isPackageInit) && imp.names.length >= 1) {
+        const initSyms = targetPath ? moduleSymbols.get(targetPath) : undefined;
+        for (const n of imp.names) {
+          if (isPackageInit && initSyms?.has(n.imported)) continue;
+          const subSpec = imp.specifier.endsWith(".")
+            ? `${imp.specifier}${n.imported}`
+            : `${imp.specifier}.${n.imported}`;
+          const resolvedSub = resolvePythonImport(path, subSpec, allPaths, rootsList);
+          if (resolvedSub) {
+            targetPath = resolvedSub;
+            break;
+          }
+        }
       }
       const targetId = targetPath ? moduleId(repository, targetPath) : null;
       const targetSyms = targetPath ? moduleSymbols.get(targetPath) : undefined;
@@ -525,10 +613,14 @@ export function analyzePythonProject(
       }
     }
 
+    const ownerRoot = ownerRootForPythonFile(path, rootsList);
+    const moduleConfig =
+      manifestByRoot.get(ownerRoot) ?? (ownerRoot ? `${ownerRoot}/python` : configLabel);
+
     modules.push({
       id: modId,
       path,
-      config: configLabel,
+      config: moduleConfig,
       length: text.length,
       symbols,
       exports: allExports,

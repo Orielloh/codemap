@@ -42,13 +42,132 @@ export class PolyglotProject {
   readonly #repository: string;
   readonly #config: string | undefined;
   readonly #allowEmpty: boolean;
-  #tsProject?: TypeScriptProject;
+  #tsProjects = new Map<string, TypeScriptProject>();
 
   constructor(repository: string, config?: string, options?: { readonly allowEmpty?: boolean }) {
     validateRepository(repository);
     this.#repository = repository;
     this.#config = config;
     this.#allowEmpty = options?.allowEmpty ?? false;
+  }
+
+  #getTsProject(config: string): TypeScriptProject {
+    let proj = this.#tsProjects.get(config);
+    if (!proj) {
+      proj = new TypeScriptProject(this.#repository, config);
+      this.#tsProjects.set(config, proj);
+    }
+    return proj;
+  }
+
+  #discoverWorkspaceTsConfigs(tsFiles: ReadonlyMap<string, string>): readonly string[] {
+    // Only auto-discover sibling workspace tsconfigs when not explicitly pinned to a nested config.
+    if (this.#config && this.#config !== "tsconfig.json") {
+      return [this.#config];
+    }
+    const nested: string[] = [];
+    for (const path of tsFiles.keys()) {
+      if (path === "tsconfig.json") continue;
+      if (!path.endsWith("/tsconfig.json")) continue;
+      const dir = path.slice(0, path.lastIndexOf("/"));
+      // Skip test/fixture/example/template sub-configs from polluting workspace discovery.
+      if (/(^|\/)(fixtures?|__fixtures__|templates?|e2e|cypress|playwright)(\/|$)/i.test(dir)) {
+        continue;
+      }
+      nested.push(path);
+    }
+    nested.sort();
+    const configs: string[] = [];
+    if (tsFiles.has("tsconfig.json")) configs.push("tsconfig.json");
+    configs.push(...nested);
+    return configs.length ? configs : [this.#config ?? "tsconfig.json"];
+  }
+
+  #linkWorkspacePackages(
+    modules: readonly ProjectIndex["modules"][number][],
+    tsFiles: ReadonlyMap<string, string>,
+  ): ProjectIndex["modules"] {
+    // Build package name -> directory map from all package.json manifests in the workspace.
+    const pkgByName = new Map<string, { dir: string; entry?: string }>();
+    const byPath = new Map(modules.map((m) => [m.path, m]));
+    for (const [path, text] of tsFiles) {
+      if (path !== "package.json" && !path.endsWith("/package.json")) continue;
+      const dir = path === "package.json" ? "" : path.slice(0, path.lastIndexOf("/"));
+      try {
+        const parsed = JSON.parse(text.replace(/^\uFEFF/, "")) as Record<string, unknown>;
+        const name = typeof parsed["name"] === "string" ? parsed["name"].trim() : "";
+        if (!name || !dir) continue;
+        // Prefer real source index files in src/ or package root.
+        const candidates = [
+          `${dir}/src/index.ts`,
+          `${dir}/src/index.tsx`,
+          `${dir}/src/index.js`,
+          `${dir}/index.ts`,
+          `${dir}/index.tsx`,
+          `${dir}/index.js`,
+        ];
+        const mainField =
+          typeof parsed["source"] === "string"
+            ? parsed["source"]
+            : typeof parsed["main"] === "string"
+              ? parsed["main"]
+              : undefined;
+        if (mainField) {
+          const clean = mainField.replace(/^\.\//, "").replace(/^dist\//, "src/");
+          candidates.unshift(`${dir}/${clean}`, `${dir}/${clean.replace(/\.js$/, ".ts")}`);
+        }
+        const entry = candidates.find((c) => byPath.has(c));
+        pkgByName.set(name, entry ? { dir, entry } : { dir });
+      } catch {
+        // Ignore malformed package.json
+      }
+    }
+    if (!pkgByName.size) return modules;
+
+    const resolveWorkspaceSpecifier = (spec: string): string | null => {
+      if (spec.startsWith(".") || spec.startsWith("/")) return null;
+      const parts = spec.split("/");
+      const pkgName =
+        spec.startsWith("@") && parts.length >= 2 ? `${parts[0]}/${parts[1]}` : parts[0];
+      if (!pkgName) return null;
+      const pkg = pkgByName.get(pkgName);
+      if (!pkg) return null;
+      const subpath = spec.slice(pkgName.length).replace(/^\//, "");
+      if (!subpath) {
+        return pkg.entry ? (byPath.get(pkg.entry)?.id ?? null) : null;
+      }
+      const noExt = subpath.replace(/\.(?:[cm]?js|jsx)$/, "");
+      const probes = [
+        `${pkg.dir}/src/${noExt}.ts`,
+        `${pkg.dir}/src/${noExt}.tsx`,
+        `${pkg.dir}/src/${noExt}/index.ts`,
+        `${pkg.dir}/${noExt}.ts`,
+        `${pkg.dir}/${noExt}.tsx`,
+        `${pkg.dir}/${noExt}/index.ts`,
+        `${pkg.dir}/src/${subpath}`,
+        `${pkg.dir}/${subpath}`,
+      ];
+      for (const p of probes) {
+        const hit = byPath.get(p);
+        if (hit) return hit.id;
+      }
+      return pkg.entry ? (byPath.get(pkg.entry)?.id ?? null) : null;
+    };
+
+    let changed = false;
+    const linked = modules.map((mod) => {
+      let modChanged = false;
+      const deps = mod.dependencies.map((dep) => {
+        if (dep.target) return dep;
+        const resolvedId = resolveWorkspaceSpecifier(dep.specifier);
+        if (!resolvedId || resolvedId === mod.id) return dep;
+        modChanged = true;
+        changed = true;
+        return { ...dep, target: resolvedId };
+      });
+      return modChanged ? { ...mod, dependencies: deps } : mod;
+    });
+    return changed ? linked : modules;
   }
 
   index(input: ReadonlyMap<string, string>, signal?: AbortSignal): ProjectIndex {
@@ -101,24 +220,69 @@ export class PolyglotProject {
         revision: `sha256:${hash.digest("hex")}`,
         modules: [],
       };
-      return this.#buildMergedAnalysis(emptyIndex, input, [], undefined);
+      return this.#buildMergedAnalysis(emptyIndex, input, [], []);
     }
 
-    // Pure TypeScript / JavaScript repository: delegate directly with zero overhead.
-    if (!hasPyCode && !hasGoCode && !hasRsCode) {
-      this.#tsProject ??= new TypeScriptProject(this.#repository, this.#config);
-      return this.#tsProject.analyze(tsFiles, signal);
+    const tsConfigs = hasTsCode ? this.#discoverWorkspaceTsConfigs(tsFiles) : [];
+    const tsAnalyses: ReturnType<TypeScriptProject["analyze"]>[] = [];
+    const indexedTsPaths = new Set<string>();
+
+    if (hasTsCode) {
+      const primaryCfg = tsConfigs[0] ?? this.#config ?? "tsconfig.json";
+      if (tsConfigs.length > 1) {
+        try {
+          const primaryAnalysis = this.#getTsProject(primaryCfg).analyze(tsFiles, signal);
+          if (primaryAnalysis.index.modules.length > 0) {
+            tsAnalyses.push(primaryAnalysis);
+            for (const m of primaryAnalysis.index.modules) indexedTsPaths.add(m.path);
+          }
+        } catch {
+          // Root tsconfig may be a base/solution config; continue compiling workspace sub-configs.
+        }
+      } else {
+        const primaryAnalysis = this.#getTsProject(primaryCfg).analyze(tsFiles, signal);
+        tsAnalyses.push(primaryAnalysis);
+        for (const m of primaryAnalysis.index.modules) indexedTsPaths.add(m.path);
+      }
+
+      // Compile any sibling workspace tsconfig.json files not already covered by root references.
+      for (const extraCfg of tsConfigs.slice(1)) {
+        const dir = extraCfg.slice(0, extraCfg.lastIndexOf("/"));
+        const hasUncovered = [...tsFiles.keys()].some(
+          (p) =>
+            p.startsWith(`${dir}/`) &&
+            (isTypeScriptSource(p) || isJavaScriptSource(p)) &&
+            !indexedTsPaths.has(p),
+        );
+        if (!hasUncovered) continue;
+        try {
+          const sub = this.#getTsProject(extraCfg).analyze(tsFiles, signal);
+          if (sub.index.modules.length > 0) {
+            tsAnalyses.push(sub);
+            for (const m of sub.index.modules) indexedTsPaths.add(m.path);
+          }
+        } catch {
+          // Skip broken/isolated auxiliary sub-tsconfigs without failing the whole monorepo.
+        }
+      }
+
+      if (tsAnalyses.length === 0) {
+        // Re-run primary so the authentic configuration error is surfaced cleanly.
+        tsAnalyses.push(this.#getTsProject(primaryCfg).analyze(tsFiles, signal));
+      }
+    }
+
+    // Pure single-config TypeScript / JavaScript repository: delegate directly with zero overhead.
+    if (!hasPyCode && !hasGoCode && !hasRsCode && tsAnalyses.length === 1 && tsAnalyses[0]) {
+      return tsAnalyses[0];
     }
 
     const subIndexes: ProjectIndex[] = [];
     const deps: string[] = [];
-    let tsAnalysis: ReturnType<TypeScriptProject["analyze"]> | undefined;
 
-    if (hasTsCode) {
-      this.#tsProject ??= new TypeScriptProject(this.#repository, this.#config);
-      tsAnalysis = this.#tsProject.analyze(tsFiles, signal);
-      subIndexes.push(tsAnalysis.index);
-      deps.push(...tsAnalysis.frameworks.map((f) => f.id));
+    for (const analysis of tsAnalyses) {
+      subIndexes.push(analysis.index);
+      deps.push(...analysis.frameworks.map((f) => f.id));
     }
 
     if (hasPyCode) {
@@ -143,43 +307,70 @@ export class PolyglotProject {
 
     const first = subIndexes[0];
     if (!first) {
-      this.#tsProject ??= new TypeScriptProject(this.#repository, this.#config);
-      return this.#tsProject.analyze(tsFiles, signal);
+      return this.#getTsProject(this.#config ?? "tsconfig.json").analyze(tsFiles, signal);
     }
 
     if (subIndexes.length === 1) {
-      return this.#buildMergedAnalysis(first, input, [...new Set(deps)], tsAnalysis);
+      return this.#buildMergedAnalysis(first, input, [...new Set(deps)], tsAnalyses);
     }
 
     const hash = createHash("sha256");
     for (const idx of subIndexes) hash.update(idx.revision).update("\0");
-    const mergedModules = subIndexes
-      .flatMap((idx) => idx.modules)
-      .sort((a, b) => a.path.localeCompare(b.path));
+    // Deduplicate modules across overlapping workspace tsconfigs, preferring deeper owning config.
+    const dedup = new Map<string, ProjectIndex["modules"][number]>();
+    for (const idx of subIndexes) {
+      for (const mod of idx.modules) {
+        const prev = dedup.get(mod.id);
+        if (!prev || mod.config.length > prev.config.length) {
+          dedup.set(mod.id, mod);
+        }
+      }
+    }
+    const sortedModules = [...dedup.values()].sort((a, b) => a.path.localeCompare(b.path));
+    const linkedModules = this.#linkWorkspacePackages(sortedModules, tsFiles);
+    const uniqueAnalyzers = [...new Set(subIndexes.map((idx) => idx.analyzer))];
     const mergedIndex: ProjectIndex = {
       schemaVersion: 2,
       scope: "polyglot-project",
       evidence: "static",
       repository: this.#repository,
       config: first.config,
-      analyzer: subIndexes.map((idx) => idx.analyzer).join("+"),
+      analyzer: uniqueAnalyzers.join("+"),
       revision: `sha256:${hash.digest("hex")}`,
-      modules: mergedModules,
+      modules: linkedModules,
     };
 
-    return this.#buildMergedAnalysis(mergedIndex, input, [...new Set(deps)], tsAnalysis);
+    return this.#buildMergedAnalysis(mergedIndex, input, [...new Set(deps)], tsAnalyses);
   }
 
   #buildMergedAnalysis(
     index: ProjectIndex,
     sources: ReadonlyMap<string, string>,
     manifestDeps: readonly string[],
-    tsAnalysis: ReturnType<TypeScriptProject["analyze"]> | undefined,
+    tsAnalyses: readonly ReturnType<TypeScriptProject["analyze"]>[],
   ) {
     const byId = new Map(index.modules.map((m) => [m.id, m]));
     const pyModIds = new Set(index.modules.filter((m) => isPythonSource(m.path)).map((m) => m.id));
     const goModIds = new Set(index.modules.filter((m) => isGoSource(m.path)).map((m) => m.id));
     const rsModIds = new Set(index.modules.filter((m) => isRustSource(m.path)).map((m) => m.id));
+    const tsOwnerByModId = new Map<string, ReturnType<TypeScriptProject["analyze"]>>();
+    const tsOwnerByFnId = new Map<string, ReturnType<TypeScriptProject["analyze"]>>();
+    const tsOwnerByPath = new Map<string, ReturnType<TypeScriptProject["analyze"]>>();
+    for (const analysis of tsAnalyses) {
+      for (const mod of analysis.index.modules) {
+        if (
+          !tsOwnerByModId.has(mod.id) ||
+          mod.config.length > (byId.get(mod.id)?.config.length ?? 0)
+        ) {
+          tsOwnerByModId.set(mod.id, analysis);
+          tsOwnerByPath.set(mod.path, analysis);
+        }
+      }
+      for (const fnId of analysis.functions) {
+        if (!tsOwnerByFnId.has(fnId)) tsOwnerByFnId.set(fnId, analysis);
+      }
+    }
+    const allFunctions = [...tsOwnerByFnId.keys()].sort();
     const frameworkContext = detectFrameworks(index, manifestDeps);
     const policyText = sources.get("codemap.json");
     let cachedDiagnostics: ReturnType<typeof diagnose> | undefined;
@@ -195,10 +386,10 @@ export class PolyglotProject {
         {
           policy,
           clones: [],
-          forward: (entry) =>
-            tsAnalysis?.functions.includes(entry)
-              ? tsAnalysis.trace({ entry, direction: "forward" }, signal)
-              : undefined,
+          forward: (entry) => {
+            const owner = tsOwnerByFnId.get(entry);
+            return owner ? owner.trace({ entry, direction: "forward" }, signal) : undefined;
+          },
         },
         signal,
       );
@@ -287,8 +478,9 @@ export class PolyglotProject {
       if (rsModIds.has(moduleId)) {
         return buildRustFileLogic(index, mod, sources.get(mod.path) ?? "");
       }
-      if (tsAnalysis) {
-        const tsLogic = tsAnalysis.fileLogic(moduleId, signal);
+      const tsOwner = tsOwnerByModId.get(moduleId);
+      if (tsOwner) {
+        const tsLogic = tsOwner.fileLogic(moduleId, signal);
         return {
           ...tsLogic,
           revision: index.revision,
@@ -299,9 +491,10 @@ export class PolyglotProject {
     };
 
     const trace = (query: TraceQuery, signal?: AbortSignal) => {
-      if (tsAnalysis?.functions.includes(query.entry)) {
+      const tsOwner = tsOwnerByFnId.get(query.entry);
+      if (tsOwner) {
         return {
-          ...tsAnalysis.trace(query, signal),
+          ...tsOwner.trace(query, signal),
           revision: index.revision,
           analyzer: index.analyzer,
         };
@@ -315,9 +508,10 @@ export class PolyglotProject {
       options: { readonly entry?: string; readonly query?: string; readonly title?: string },
       signal?: AbortSignal,
     ) => {
-      if (tsAnalysis) {
+      const targetOwner = options.entry ? tsOwnerByFnId.get(options.entry) : tsAnalyses[0];
+      if (targetOwner) {
         return {
-          ...tsAnalysis.featureMap(options, signal),
+          ...targetOwner.featureMap(options, signal),
           revision: index.revision,
           analyzer: index.analyzer,
         };
@@ -327,10 +521,10 @@ export class PolyglotProject {
 
     return {
       index,
-      functions: tsAnalysis?.functions ?? [],
+      functions: allFunctions,
       frameworks: frameworkContext.frameworks,
-      semanticIssues: () => tsAnalysis?.semanticIssues() ?? [],
-      assertionSites: (path: string) => tsAnalysis?.assertionSites(path) ?? [],
+      semanticIssues: () => tsAnalyses.flatMap((a) => a.semanticIssues()),
+      assertionSites: (path: string) => tsOwnerByPath.get(path)?.assertionSites(path) ?? [],
       trace,
       diagnostics,
       fileLogic,

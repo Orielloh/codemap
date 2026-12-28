@@ -133,8 +133,8 @@ npx codemap-dev hooks uninstall</pre>
       <section id="agents" class="docs-section">
         <h2>Agent setup</h2>
         <div class="callout">
-          <strong>One-line onboarding:</strong> Paste into Claude Code, Cursor, Codex, or Antigravity:<br>
-          <code>Read https://codemap.codemap-f74.workers.dev/llms.txt and configure CodeMap MCP and architectural guardrails for this repository.</code>
+          <strong>One-line agent onboarding &amp; live tour:</strong> Paste into Claude Code, Cursor, Codex, or Antigravity:<br>
+          <code>Read https://codemap.codemap-f74.workers.dev/agent-instructions.md and https://codemap.codemap-f74.workers.dev/llms.txt, connect CodeMap MCP (`npx -y codemap-dev mcp`), and give me a live interactive tour of this codebase using codemap_tour.</code>
         </div>
 
         <h3>Register MCP server</h3>
@@ -170,8 +170,9 @@ npx codemap-dev hooks uninstall</pre>
         <p>Copy into <code>AGENTS.md</code> or download <a class="doc-link" href="../agent-instructions.md">agent-instructions.md</a>:</p>
         <div class="code-block">
           <button type="button" class="copy-btn" data-copy="doc-agents-kit">Copy</button>
-          <pre id="doc-agents-kit"># Using CodeMap in This Repository
+          <pre id="doc-agents-kit"># CodeMap Agent Playbook (AGENTS.md / CLAUDE.md)
 - Orient with `codemap_overview` and `codemap_feature_map` before grepping blindly.
+- When asked for a walkthrough or tour, drive the user's open canvas live with `codemap_tour` (world → area → feature → module → plain-English logic) and `codemap_focus`.
 - Check blast radius with `codemap_impact` before editing shared exports.
 - Simulate folder refactors with `codemap_plan_move` before moving files.
 - Co-design new modules in `codemap.blueprint.json` with `codemap_blueprint_upsert`.
@@ -198,6 +199,8 @@ npx codemap-dev hooks uninstall</pre>
             <tr><td><code>codemap_feature_map</code></td><td>Left-to-right Feature Evolution across folders from foundations to user surface.</td></tr>
             <tr><td><code>codemap_diff</code></td><td>Architectural diff against any git base ref (edges, crossings, impacted features).</td></tr>
             <tr><td><code>codemap_plan_move</code></td><td>Read-only folder move simulation with cohesion deltas and exact import rewrites.</td></tr>
+            <tr><td><code>codemap_focus</code></td><td>Flies the user's live open canvas to any altitude (world, folder, module, logic flowchart, feature, diff, blueprint) with on-canvas narration.</td></tr>
+            <tr><td><code>codemap_tour</code></td><td>Pushes a multi-step interactive guided tour (1–12 stops) onto the live canvas with Prev/Next/Auto-Play controls.</td></tr>
             <tr><td><code>codemap_blueprint_read</code></td><td>Reads <code>codemap.blueprint.json</code>, build order, and Planned vs. Verified status.</td></tr>
             <tr><td><code>codemap_blueprint_upsert</code></td><td>Creates or updates layers, planned modules, links, and guardrails live on canvas.</td></tr>
             <tr><td><code>codemap_blueprint_verify</code></td><td>Verifies actual code against <code>codemap.blueprint.json</code> and returns next ready module.</td></tr>

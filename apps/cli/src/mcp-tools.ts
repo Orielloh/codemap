@@ -18,6 +18,11 @@ import {
   TypeScriptProject,
 } from "@codemap/typescript-analysis";
 import { readWorkspaceBlueprint, writeWorkspaceBlueprint } from "./blueprint-io.js";
+import {
+  type DirectorStop,
+  type DirectorView,
+  dispatchCanvasDirective,
+} from "./director-bridge.js";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
 
 type Analysis = ReturnType<PolyglotProject["analyze"]>;
@@ -373,6 +378,97 @@ export const mcpTools = [
     },
     annotations: readOnlyAnnotations,
   },
+  {
+    name: "codemap_focus",
+    description:
+      "Fly the user's open live CodeMap browser canvas directly to a specific architecture altitude (world, area, folder, module, logic flowchart, feature evolution, git diff, or blueprint) with a live on-canvas narration banner. Use this whenever explaining code or guiding the engineer visually.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        view: {
+          type: "string",
+          enum: ["world", "area", "folder", "module", "logic", "feature", "diff", "blueprint"],
+          description: "Target architecture view/altitude on the live canvas.",
+        },
+        target: {
+          type: "string",
+          description:
+            "File path, canonical module ID, area/package key, folder path, symbol ID, or feature query to spotlight.",
+        },
+        functionName: {
+          type: "string",
+          description: "Optional function name inside the target file when view is logic.",
+        },
+        title: {
+          type: "string",
+          description: "Short headline shown in the live on-canvas Agent banner.",
+        },
+        narration: {
+          type: "string",
+          description: "Concise plain-English explanation shown while spotlighting the target.",
+        },
+        plainEnglish: {
+          type: "boolean",
+          description: "Enable Plain-English mode on function logic flowcharts (default true).",
+        },
+      },
+      required: ["view"],
+      additionalProperties: false,
+    },
+    annotations: blueprintWriteAnnotations,
+  },
+  {
+    name: "codemap_tour",
+    description:
+      "Push a complete interactive multi-step guided architectural tour onto the user's live CodeMap canvas. The user gets Prev/Next/Auto-Play controls and the canvas flies smoothly from World Map -> Areas -> Folders -> Files -> Plain-English Function Logic Flowcharts as they step through.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: {
+          type: "string",
+          description: "Tour title (e.g. 'Billing Checkout Architecture Tour').",
+        },
+        summary: {
+          type: "string",
+          description: "Optional 1-line summary of what this tour covers.",
+        },
+        steps: {
+          type: "array",
+          minItems: 1,
+          maxItems: 12,
+          description: "Ordered tour stops from big picture down to file internals and logic.",
+          items: {
+            type: "object",
+            properties: {
+              view: {
+                type: "string",
+                enum: [
+                  "world",
+                  "area",
+                  "folder",
+                  "module",
+                  "logic",
+                  "feature",
+                  "diff",
+                  "blueprint",
+                ],
+              },
+              target: { type: "string" },
+              functionName: { type: "string" },
+              title: { type: "string" },
+              narration: { type: "string" },
+              plainEnglish: { type: "boolean" },
+            },
+            required: ["view", "title", "narration"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["title", "steps"],
+      additionalProperties: false,
+    },
+    annotations: blueprintWriteAnnotations,
+  },
 ] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -414,6 +510,92 @@ function groupKey(module: Module) {
 
 function findModule(modules: readonly Module[], ref: string) {
   return modules.find((m) => m.id === ref || m.path === ref);
+}
+
+const directorViews = new Set<DirectorView>([
+  "world",
+  "area",
+  "folder",
+  "module",
+  "logic",
+  "feature",
+  "diff",
+  "blueprint",
+]);
+
+function resolveDirectorStop(analysis: Analysis, args: Record<string, unknown>): DirectorStop {
+  const rawView = readRequiredString(args, "view").trim() as DirectorView;
+  if (!directorViews.has(rawView)) {
+    throw new AnalysisInputError(
+      "Expected view to be one of world, area, folder, module, logic, feature, diff, blueprint.",
+    );
+  }
+  const target = readOptionalString(args, "target")?.trim();
+  const functionName = readOptionalString(args, "functionName")?.trim();
+  const title = readOptionalString(args, "title")?.trim() || `Focus: ${target || rawView}`;
+  const narration = readOptionalString(args, "narration")?.trim() || "";
+  const plainEnglish = typeof args["plainEnglish"] === "boolean" ? args["plainEnglish"] : true;
+
+  const modules = analysis.index.modules;
+  let matchedModule: Module | undefined;
+  let groupKeyMatch: string | undefined;
+  let symbolIdMatch: string | undefined;
+
+  if (target) {
+    if (target.includes("#")) {
+      const modId = moduleOfSymbol(target);
+      matchedModule = modules.find((m) => m.id === modId);
+      if (matchedModule?.symbols.some((s) => s.id === target)) {
+        symbolIdMatch = target;
+      }
+    }
+    if (!matchedModule) {
+      const lower = target.toLowerCase();
+      matchedModule =
+        findModule(modules, target) ??
+        modules.find((m) => m.path.toLowerCase() === lower) ??
+        modules.find((m) => m.path.toLowerCase().endsWith(`/${lower}`)) ??
+        modules.find((m) => m.path.toLowerCase().includes(lower));
+    }
+    if (!matchedModule) {
+      const lower = target.toLowerCase();
+      const groupKeys = [...new Set(modules.map(groupKey))];
+      groupKeyMatch =
+        groupKeys.find((g) => g.toLowerCase() === lower) ??
+        groupKeys.find((g) => g.toLowerCase().endsWith(`/${lower}`)) ??
+        groupKeys.find((g) => g.toLowerCase().includes(lower));
+    } else {
+      groupKeyMatch = groupKey(matchedModule);
+    }
+  }
+
+  if (matchedModule && functionName && !symbolIdMatch) {
+    const fnLower = functionName.toLowerCase();
+    const sym =
+      matchedModule.symbols.find((s) => s.name === functionName) ??
+      matchedModule.symbols.find((s) => s.name.toLowerCase() === fnLower) ??
+      matchedModule.symbols.find((s) => s.name.toLowerCase().includes(fnLower));
+    if (sym) symbolIdMatch = sym.id;
+  }
+
+  if (rawView === "logic" && matchedModule && !symbolIdMatch) {
+    const firstFn = matchedModule.symbols.find((s) =>
+      s.declarations.some((d) => d.kind === "function"),
+    );
+    if (firstFn) symbolIdMatch = firstFn.id;
+  }
+
+  return {
+    view: rawView,
+    title,
+    narration,
+    ...(target ? { target } : {}),
+    ...(groupKeyMatch ? { groupKey: groupKeyMatch } : {}),
+    ...(matchedModule ? { moduleId: matchedModule.id } : {}),
+    ...(symbolIdMatch ? { symbolId: symbolIdMatch } : {}),
+    ...(rawView === "feature" && target ? { featureQuery: target } : {}),
+    plainEnglish,
+  };
 }
 
 function moduleOfSymbol(symbolId: string) {
@@ -521,6 +703,7 @@ function handleOverview(analysis: Analysis, args: Record<string, unknown>) {
       return {
         path,
         parent: f?.parent ?? null,
+        archetype: f?.archetype ?? "domain",
         modules: f?.modules.length ?? 0,
         internalLinks: f?.internalLinks ?? 0,
         incomingLinks: f?.incomingLinks ?? 0,
@@ -529,6 +712,9 @@ function handleOverview(analysis: Analysis, args: Record<string, unknown>) {
         cohesionGrade: f?.cohesionGrade ?? "isolated",
         clusters: f?.clusters ?? 0,
         misplacedCount: f?.misplaced.length ?? 0,
+        ...(f?.subclusters.length
+          ? { subclusters: f.subclusters.map((s) => ({ prefix: s.prefix, count: s.count })) }
+          : {}),
       };
     }),
     misplacedModules: folderReport.misplaced.slice(0, 30),
@@ -1321,6 +1507,50 @@ export function createMcpHandler(
               summary: `${reconciliation.implementedCount}/${reconciliation.totalPlanned} implemented, ${reconciliation.partialCount} partial, ${reconciliation.plannedCount} planned, ${reconciliation.unplannedCount} unplanned, ${reconciliation.violations.length} rule violations.`,
               nextRecommendedStep: nextStep,
               reconciliation,
+            };
+            break;
+          }
+          case "codemap_focus": {
+            const stop = resolveDirectorStop(analysis, args);
+            const result = dispatchCanvasDirective(rootDir, { kind: "focus", stop });
+            data = {
+              delivered: result.delivered,
+              canvasUrl: result.canvasUrl,
+              stop,
+              hint: result.delivered
+                ? `Live canvas at ${result.canvasUrl} moved to ${stop.view}.`
+                : "No running CodeMap canvas detected yet. Ask the user to run `npx codemap-dev` to open the live visual map; the focus command is queued and will apply when opened.",
+            };
+            break;
+          }
+          case "codemap_tour": {
+            const title = readRequiredString(args, "title").trim();
+            const summary = readOptionalString(args, "summary")?.trim();
+            const rawSteps = args["steps"];
+            if (!Array.isArray(rawSteps) || rawSteps.length === 0 || rawSteps.length > 12) {
+              throw new AnalysisInputError("Expected steps to be an array of 1 to 12 tour stops.");
+            }
+            const steps: DirectorStop[] = rawSteps.map((raw, idx) => {
+              if (!isRecord(raw)) {
+                throw new AnalysisInputError(`Tour step ${idx + 1} must be an object.`);
+              }
+              return resolveDirectorStop(analysis, raw);
+            });
+            const result = dispatchCanvasDirective(rootDir, {
+              kind: "tour",
+              title,
+              ...(summary ? { summary } : {}),
+              steps,
+            });
+            data = {
+              delivered: result.delivered,
+              canvasUrl: result.canvasUrl,
+              title,
+              stepCount: steps.length,
+              steps,
+              hint: result.delivered
+                ? `Interactive ${steps.length}-step tour pushed live to ${result.canvasUrl}. The user can step through with Next/Prev, Auto-Play, or Arrow keys.`
+                : `Interactive ${steps.length}-step tour saved. Ask the user to open CodeMap with \`npx codemap-dev\` and the tour will launch automatically.`,
             };
             break;
           }
