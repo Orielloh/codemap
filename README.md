@@ -123,6 +123,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm check          # Biome lint + format check + strict tsc + 100+ unit/integration/boundary tests
 pnpm canvas         # Start local dev server on http://127.0.0.1:4173/
 pnpm release:pack   # Build self-contained npm package & .tgz tarball in release/codemap/
+pnpm demo:build     # Build zero-install static web demo in demo/ (deployable free to Cloudflare Pages / Netlify / Vercel)
 ```
 
 See [AGENTS.md](AGENTS.md) for the Engineering Constitution and [docs/](docs/) for detailed architecture contracts and ADRs.

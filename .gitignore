@@ -11,4 +11,5 @@ coverage/
 .playwright-cli/
 output/
 release/
+demo/
 Thumbs.db

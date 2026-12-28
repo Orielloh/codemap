@@ -24,6 +24,7 @@
     "mcp": "node apps/cli/dist/mcp.js",
     "release:build": "pnpm build && node scripts/pack-release.mjs",
     "release:pack": "pnpm build && node scripts/pack-release.mjs --pack",
+    "demo:build": "pnpm build && node scripts/build-demo.mjs",
     "benchmark": "pnpm build && node benchmarks/analysis.ts && node benchmarks/project.ts"
   },
   "devDependencies": {

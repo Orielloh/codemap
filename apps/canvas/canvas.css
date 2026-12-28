@@ -182,13 +182,21 @@
     background: #f6f8fb;
     border: 1px solid var(--border);
     border-radius: 8px;
-    flex: 1 1 240px;
+    flex: 1 1 200px;
+    min-width: 0;
     max-width: 380px;
     margin: 0 auto;
     height: 35px;
     padding: 0 9px 0 12px;
-    gap: 10px;
+    gap: 8px;
     font-size: 13px;
+    overflow: hidden;
+  }
+  .search-placeholder {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
   #search:hover {
     border-color: #aab8d0;

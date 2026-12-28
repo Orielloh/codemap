@@ -15,6 +15,13 @@ import type {
   Step,
   TraceQuery,
 } from "@codemap/air";
+import {
+  demoOpenWorkspace,
+  demoRequest,
+  demoSaveBlueprint,
+  demoSavePolicyBoundaries,
+  isStaticDemo,
+} from "./demo-adapter.js";
 import type { Graph } from "./graph.js";
 
 export function record(value: unknown): value is Record<string, unknown> {
@@ -94,6 +101,11 @@ function validIndex(value: unknown): value is ProjectIndex {
 }
 
 export async function request(path: string, params: Record<string, string>, signal: AbortSignal) {
+  if (isStaticDemo()) {
+    const response = await demoRequest(path, params);
+    if (!response.ok) throw new Error(await response.text());
+    return response;
+  }
   const response = await fetch(`/${path}?${new URLSearchParams(params)}`, {
     headers: { "X-CodeMap": "canvas" },
     signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
@@ -640,6 +652,7 @@ export async function workspacesQuery(signal: AbortSignal): Promise<WorkspaceSta
 }
 
 export async function openWorkspace(target: string, signal: AbortSignal): Promise<WorkspaceState> {
+  if (isStaticDemo()) return demoOpenWorkspace(target);
   const response = await fetch("/workspaces/open", {
     method: "POST",
     headers: {
@@ -661,6 +674,11 @@ export async function createBlueprintWorkspace(
   template: BlueprintTemplateId,
   signal: AbortSignal,
 ): Promise<WorkspaceState> {
+  if (isStaticDemo()) {
+    throw new Error(
+      "Run `npx codemap --blueprint` locally to create a new blueprint folder on disk.",
+    );
+  }
   const response = await fetch("/workspaces/new-blueprint", {
     method: "POST",
     headers: {
@@ -704,6 +722,7 @@ export async function saveBlueprint(
   blueprint: ArchitectureBlueprint,
   signal: AbortSignal,
 ): Promise<BlueprintPayload> {
+  if (isStaticDemo()) return demoSaveBlueprint(blueprint);
   const response = await fetch("/blueprint", {
     method: "POST",
     headers: {
@@ -727,6 +746,7 @@ export async function savePolicyBoundaries(
   readonly file: string;
   readonly boundaries: readonly BoundaryRule[];
 }> {
+  if (isStaticDemo()) return demoSavePolicyBoundaries(boundaries);
   const response = await fetch("/policy", {
     method: "POST",
     headers: {

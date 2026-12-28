@@ -7,7 +7,9 @@
       "!!**/node_modules",
       "!!**/coverage",
       "!!.playwright-cli",
-      "!!output/playwright",
+      "!!output",
+      "!!demo",
+      "!!release",
       "!!AGENTS.md",
       "!!implementation_guide.md",
       "!!implementation_guide_two.md"

@@ -17,6 +17,7 @@ import {
   workspacesQuery,
 } from "./data.js";
 import { renderFileInternals, renderFunctionLogic, renderWorldMap } from "./deep-views.js";
+import { isStaticDemo } from "./demo-adapter.js";
 import { type DiveTarget, diagram } from "./diagram.js";
 import { diffPanel } from "./diff-view.js";
 import { button, el, fileButton, get, icon } from "./dom.js";
@@ -1449,9 +1450,9 @@ async function update(force = false) {
     }
     message.hidden = !!graph?.files.size || build.active();
     message.textContent = "No indexed modules.";
-    status.textContent = "Live";
+    status.textContent = isStaticDemo() ? "Demo" : "Live";
     status.className = "live";
-    if (graph && build.active() && build.activeTab() === "blueprint") {
+    if (graph && build.active() && build.activeTab() === "blueprint" && !isStaticDemo()) {
       build.pollBlueprint(graph);
     }
   } catch (error) {
@@ -1476,6 +1477,8 @@ refresh.onclick = () => {
   else void update(true);
 };
 void update();
-setInterval(() => {
-  if (!document.hidden && !active) void update();
-}, 10000);
+if (!isStaticDemo()) {
+  setInterval(() => {
+    if (!document.hidden && !active) void update();
+  }, 10000);
+}
