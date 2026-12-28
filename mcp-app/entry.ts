@@ -1,6 +1,6 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 
-const app = new App({ name: "CodeMap", version: "0.1.3" }, {}, { autoResize: false });
+const app = new App({ name: "CodeMap", version: "0.1.5" }, {}, { autoResize: false });
 
 let rootDir = "";
 let directiveSeq = 1;

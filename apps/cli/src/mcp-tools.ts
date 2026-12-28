@@ -1552,7 +1552,7 @@ export function createMcpHandler(
       return rpcResult(id, {
         protocolVersion,
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: "codemap", version: "0.1.3" },
+        serverInfo: { name: "codemap", version: "0.1.5" },
       });
     }
     if (request.method === "ping") {
