@@ -746,3 +746,120 @@ test("MCP codemap_open_workspace switches repositories dynamically and empty ove
   assert.equal(switched.result.structuredContent.repository, "scholarguard");
   assert.equal(switched.result.structuredContent.modules, 1);
 });
+
+test("MCP App serves ui://codemap/atlas.html and powers snapshot, capability, and plain-English logic tools", () => {
+  const files = new Map<string, string>([
+    [
+      "tsconfig.json",
+      JSON.stringify({
+        compilerOptions: {
+          target: "ES2022",
+          module: "ESNext",
+          moduleResolution: "Bundler",
+          strict: true,
+        },
+        include: ["src/**/*.ts"],
+      }),
+    ],
+    [
+      "src/review-engine.ts",
+      "export function scoreReview(len: number) {\n  if (len <= 0) return 0;\n  return len * 10;\n}\n",
+    ],
+    [
+      "src/review-route.ts",
+      'import { scoreReview } from "./review-engine.js";\nexport function handleReview(text: string) { return scoreReview(text.length); }\n',
+    ],
+  ]);
+  const analysis = new PolyglotProject("atlas-demo").analyze(files);
+  const handle = createMcpHandler(
+    () => ({
+      analysis,
+      diagnostics: () => analysis.diagnostics(),
+      sources: files,
+      rootDir: "/repos/atlas-demo",
+    }),
+    { rootDir: "/repos/atlas-demo" },
+  );
+
+  const listRaw = handle(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resources/list" }));
+  assert.ok(listRaw);
+  const listRes = JSON.parse(listRaw) as {
+    result: { resources: { uri: string; mimeType: string }[] };
+  };
+  assert.equal(listRes.result.resources[0]?.uri, "ui://codemap/atlas.html");
+  assert.equal(listRes.result.resources[0]?.mimeType, "text/html;profile=mcp-app");
+
+  const readRaw = handle(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "resources/read",
+      params: { uri: "ui://codemap/atlas.html" },
+    }),
+  );
+  assert.ok(readRaw);
+  const readRes = JSON.parse(readRaw) as {
+    result: { contents: { uri: string; mimeType: string; text: string }[] };
+  };
+  const bundle = readRes.result.contents[0];
+  assert.equal(bundle?.uri, "ui://codemap/atlas.html");
+  assert.equal(bundle?.mimeType, "text/html;profile=mcp-app");
+  assert.ok((bundle?.text.length ?? 0) > 5000, "bundled atlas HTML should be non-trivial");
+  assert.ok(Buffer.byteLength(bundle?.text ?? "") < 1024 * 1024, "bundle stays under 1 MiB");
+  assert.match(bundle?.text ?? "", /<!DOCTYPE html>/i);
+
+  const openRaw = handle(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "codemap_open_atlas", arguments: {} },
+    }),
+  );
+  assert.ok(openRaw);
+  const openRes = JSON.parse(openRaw) as {
+    result: { structuredContent: { repository: string; moduleCount: number; areas: unknown[] } };
+  };
+  assert.equal(openRes.result.structuredContent.repository, "atlas-demo");
+  assert.equal(openRes.result.structuredContent.moduleCount, 2);
+  assert.ok(openRes.result.structuredContent.areas.length >= 1);
+
+  const capRaw = handle(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "tools/call",
+      params: { name: "codemap_app_capability", arguments: { query: "review" } },
+    }),
+  );
+  assert.ok(capRaw);
+  const capRes = JSON.parse(capRaw) as {
+    result: { structuredContent: { title: string; modules: unknown[] } };
+  };
+  assert.ok(capRes.result.structuredContent.modules.length >= 1);
+
+  const logicRaw = handle(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      id: 5,
+      method: "tools/call",
+      params: {
+        name: "codemap_app_module_logic",
+        arguments: { moduleId: "src/review-engine.ts" },
+      },
+    }),
+  );
+  assert.ok(logicRaw);
+  const logicRes = JSON.parse(logicRaw) as {
+    result: {
+      structuredContent: {
+        path: string;
+        functions: { name: string; nodes: { plainText: string }[] }[];
+      };
+    };
+  };
+  assert.equal(logicRes.result.structuredContent.path, "src/review-engine.ts");
+  assert.equal(logicRes.result.structuredContent.functions[0]?.name, "scoreReview");
+  assert.ok((logicRes.result.structuredContent.functions[0]?.nodes.length ?? 0) >= 2);
+  assert.ok(logicRes.result.structuredContent.functions[0]?.nodes[0]?.plainText.length);
+});

@@ -24,6 +24,7 @@ export {
   discoverProductCapabilities,
   type ExecutionEvent,
   evaluateGuardrails,
+  explainLogicNode,
   exportArchitectureMarkdown,
   exportFeatureMarkdown,
   exportLogicMarkdown,

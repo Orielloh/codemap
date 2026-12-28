@@ -1,6 +1,6 @@
 # CodeMap — Agent & Developer Reference (llms.txt)
 
-> CodeMap (`codemap-dev`) is a local-first, deterministic spatial architecture tool ("Google Maps for code") and 18-tool MCP server for TypeScript, JavaScript, Python, Go, and Rust repositories — with zero-config workspace switching, live AI-driven canvas tours, isolated cross-service Product Feature builders, runtime seams, and Git hotspot overlays.
+> CodeMap (`codemap-dev`) is a local-first, deterministic spatial architecture tool ("Google Maps for code"), **native Side-Pane MCP App (`ui://codemap/atlas.html`)**, and 19-tool MCP server for TypeScript, JavaScript, Python, Go, and Rust repositories — with zero-config workspace switching, live AI-driven canvas tours, isolated cross-service Product Feature builders, runtime seams, and Git hotspot overlays.
 
 - Live Interactive Demo: https://codemap.codemap-f74.workers.dev/app/
 - Documentation: https://codemap.codemap-f74.workers.dev/docs/
@@ -36,7 +36,9 @@ npx codemap-dev report --svg > architecture.svg
 npx codemap-dev hooks install
 ```
 
-## Connect CodeMap MCP Server (18 Deterministic Tools)
+## Connect CodeMap MCP Server + Native Side-Pane MCP App (19 Deterministic Tools)
+
+In MCP-App-capable hosts (SEP-1865, e.g. Antigravity), visual tools (`codemap_open_atlas`, `codemap_feature_story`, `codemap_tour`, `codemap_focus`) open the **interactive CodeMap Atlas right in the Side Pane beside your chat** — with `⇄ H / ⇅ V` layout toggle, camera-follows-focus glide, click-to-attach chat context, and 1-click `Ask Agent` / `Open Source` buttons. Terminal-only CLIs automatically fall back to the local loopback browser canvas (`npx codemap-dev`).
 
 ### Claude Code
 ```sh
@@ -68,18 +70,19 @@ claude mcp add codemap -- npx -y codemap-dev mcp
 8. `codemap_diff` — Architecture diff against a git ref (`HEAD`, `HEAD~1`, `main`, or commit SHA).
 9. `codemap_plan_move` — Read-only folder refactoring simulator: before/after cohesion, exact import rewrites, and a Markdown brief.
 
-### Workspace Control, Live Canvas Director, Product Features, Seams & Git Intelligence (6 tools)
-10. `codemap_open_workspace` — Switch the running CodeMap MCP server to any local repository path (or monorepo subfolder / GitHub URL) immediately without editing `mcp_config.json` or restarting MCP.
-11. `codemap_feature_story` — Isolate a complete cross-service Product Feature (e.g. "Review Agent" spanning DB → Core → Agent → API → UI) and push it live to the user's open canvas with a step-by-step "Build from scratch" stepper and dashed HTTP/IPC/DB seams.
-12. `codemap_focus` — Fly the user's open browser canvas directly to any altitude (`world`, `area`, `folder`, `module`, `logic` with Plain-English flowcharts, `feature`, `diff`, `blueprint`) with a live on-canvas narration banner.
-13. `codemap_tour` — Push a complete interactive multi-step guided tour (1–12 stops) onto the user's live browser canvas with `Prev / Next / Auto-Play` and Arrow-key navigation.
-14. `codemap_seams` — Discover non-import runtime boundaries across services & languages: HTTP/API calls matched to Express/FastAPI/Next.js/Go/Rust handlers, Electron IPC channels, Worker spawns, and shared Drizzle/SQLAlchemy DB tables.
-15. `codemap_hotspots` — Analyze local Git commit history for high-churn risk hotspots and hidden co-change coupling (files that repeatedly change together across commits without any direct static import).
+### Workspace Control, Native Side-Pane Atlas, Live Canvas Director, Product Features, Seams & Git Intelligence (7 tools)
+10. `codemap_open_atlas` — Open the native Side-Pane CodeMap Atlas (`ui://codemap/atlas.html`) directly beside chat (optionally jumping straight into a named `feature`).
+11. `codemap_open_workspace` — Switch the running CodeMap MCP server to any local repository path (or monorepo subfolder / GitHub URL) immediately without editing `mcp_config.json` or restarting MCP.
+12. `codemap_feature_story` — Isolate a complete cross-service Product Feature (e.g. "Review Agent" spanning DB → Core → Agent → API → UI) and open it right in the Side-Pane Atlas (and live browser canvas) with a step-by-step "Build from scratch" stepper and dashed HTTP/IPC/DB seams.
+13. `codemap_focus` — Fly the Side-Pane Atlas / open browser canvas directly to any altitude (`world`, `area`, `folder`, `module`, `logic` with Plain-English flowcharts, `feature`, `diff`, `blueprint`) with a live narration banner.
+14. `codemap_tour` — Push a complete interactive multi-step guided tour (1–12 stops) onto the Side-Pane Atlas / live browser canvas with `Prev / Next / Auto-Play` and Arrow-key navigation.
+15. `codemap_seams` — Discover non-import runtime boundaries across services & languages: HTTP/API calls matched to Express/FastAPI/Next.js/Go/Rust handlers, Electron IPC channels, Worker spawns, and shared Drizzle/SQLAlchemy DB tables.
+16. `codemap_hotspots` — Analyze local Git commit history for high-churn risk hotspots and hidden co-change coupling (files that repeatedly change together across commits without any direct static import).
 
 ### Greenfield & Brownfield Blueprints (3 tools)
-16. `codemap_blueprint_read` — Read `codemap.blueprint.json`, ordered build sequence, and live Planned vs. Partial vs. Implemented reconciliation.
-17. `codemap_blueprint_upsert` — Create or update `codemap.blueprint.json` (layers, planned modules, planned functions, supply links, boundary guardrails) live on the canvas.
-18. `codemap_blueprint_verify` — Verify actual code against `codemap.blueprint.json`: completion %, missing contracts, unplanned drift, guardrail violations, and next recommended module.
+17. `codemap_blueprint_read` — Read `codemap.blueprint.json`, ordered build sequence, and live Planned vs. Partial vs. Implemented reconciliation.
+18. `codemap_blueprint_upsert` — Create or update `codemap.blueprint.json` (layers, planned modules, planned functions, supply links, boundary guardrails) live on the canvas.
+19. `codemap_blueprint_verify` — Verify actual code against `codemap.blueprint.json`: completion %, missing contracts, unplanned drift, guardrail violations, and next recommended module.
 
 ## How an Agent Should Give a Live Guided Tour
 

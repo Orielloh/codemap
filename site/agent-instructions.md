@@ -18,8 +18,10 @@ Whenever the user asks _"Show me how the Review Agent is implemented"_, _"Build 
 2. Call `codemap_seams` to uncover cross-service HTTP/IPC/Worker/DB boundaries (React → Express → FastAPI → Drizzle/SQLAlchemy) and `codemap_hotspots` for Git churn & hidden co-change coupling.
 3. **For a specific Product Feature** (e.g., _"Show me how the Review Agent works from scratch"_):
    - Call **`codemap_feature_story`** with `{ query: "review", buildFromScratch: true }` — OR pass a curated `modules: [{ path, layer, narration }]` array after verifying files via `codemap_search` / `codemap_inspect_module`.
-   - This opens a **dedicated isolated Cross-Service Feature Canvas** on the user's screen (stripping away unrelated files), draws solid static imports + dashed HTTP/IPC/DB seams, and launches the interactive **`Build from scratch` Stepper** (`Step 1: Database → Core → Agent Brain → API → UI`) where clicking `Logic →` opens any file's Plain-English Function Flowchart.
-4. **For a full-codebase multi-altitude tour**:
+   - In MCP-App-capable hosts (such as Antigravity), this **automatically opens the interactive CodeMap Atlas right in the Side Pane beside the chat** — no separate browser window required! It also streams live to any open `npx codemap-dev` browser canvas for terminal-only CLIs.
+   - It strips away unrelated files, draws solid static imports + dashed HTTP/IPC/DB seams, and launches the interactive **`Build from scratch` Stepper** (`Step 1: Database → Core → Agent Brain → API → UI`) where clicking any node attaches context to the user's next message and `Logic →` opens its Plain-English Function Flowchart.
+4. **To open the Atlas directly** (even before running a feature story or tour): call **`codemap_open_atlas`** (with optional `{ feature: "review" }`).
+5. **For a full-codebase multi-altitude tour**:
    - Call `codemap_feature_map` on the key user-facing flow and `codemap_inspect_module` on pivotal files.
    - **Drive the live canvas with `codemap_tour`** (or `codemap_focus` stop-by-stop):
      - Start at `view: "world"` (10,000ft system overview).
@@ -46,4 +48,4 @@ Whenever the user asks _"Show me how the Review Agent is implemented"_, _"Build 
 ## Strict Integrity Rules
 
 - Never fabricate dependencies, call chains, or architecture claims — ground every statement in CodeMap's deterministic tool output or direct source inspection.
-- If the user has not opened the visual canvas yet, remind them to run `npx codemap-dev` (their queued `codemap_tour` / `codemap_focus` will launch automatically as soon as the browser opens).
+- Visual tools (`codemap_open_atlas`, `codemap_feature_story`, `codemap_tour`, `codemap_focus`) open the **native Side-Pane MCP App (`ui://codemap/atlas.html`)** automatically in MCP App hosts. If the user is in a terminal-only CLI without a side pane, remind them they can also run `npx codemap-dev` in their browser (queued tours and stories launch automatically).

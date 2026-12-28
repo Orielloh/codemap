@@ -171,6 +171,7 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
     }
 
     assert.equal(resultOf(1)["protocolVersion"], "2025-03-26");
+    assert.deepEqual(resultOf(1)["capabilities"], { tools: {}, resources: {} });
 
     const toolsList = resultOf(3)["tools"] as { name: string }[];
     assert.deepEqual(
@@ -194,6 +195,10 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
         "codemap_hotspots",
         "codemap_feature_story",
         "codemap_open_workspace",
+        "codemap_open_atlas",
+        "codemap_app_snapshot",
+        "codemap_app_capability",
+        "codemap_app_module_logic",
       ],
     );
 

@@ -7,8 +7,8 @@
     "node": ">=24.15 <25"
   },
   "scripts": {
-    "build": "tsc -b apps/cli apps/canvas",
-    "canvas": "tsc -b apps/cli apps/canvas && node apps/cli/dist/canvas.js",
+    "build": "tsc -b apps/cli apps/canvas && node scripts/build-mcp-app.mjs",
+    "canvas": "pnpm build && node apps/cli/dist/canvas.js",
     "clean": "tsc -b --clean",
     "typecheck": "tsc -b",
     "lint": "biome lint --error-on-warnings .",
@@ -32,7 +32,9 @@
     "@biomejs/biome": "2.6.12",
     "@codemap/air": "workspace:*",
     "@codemap/typescript-analysis": "workspace:*",
+    "@modelcontextprotocol/ext-apps": "2.2.0",
     "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
     "typescript": "catalog:"
   }
 }

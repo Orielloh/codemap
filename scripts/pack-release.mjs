@@ -70,6 +70,13 @@ for (const file of readdirSync(canvasDir)) {
 }
 copyJsOnly(canvasDist, join(outDir, "dist", "assets", "canvas", "dist"));
 
+// 2b. Copy self-contained MCP App HTML bundle (ui://codemap/atlas.html)
+const mcpAppHtml = join(cliDist, "assets", "mcp-app", "atlas.html");
+if (existsSync(mcpAppHtml)) {
+  mkdirSync(join(outDir, "dist", "assets", "mcp-app"), { recursive: true });
+  cpSync(mcpAppHtml, join(outDir, "dist", "assets", "mcp-app", "atlas.html"));
+}
+
 // 3. Copy compiled @codemap/air browser modules for importmap
 copyJsOnly(airDist, join(outDir, "dist", "assets", "air"));
 

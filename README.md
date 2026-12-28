@@ -50,9 +50,9 @@ CodeMap starts a local loopback server on `http://127.0.0.1:4173/` (automaticall
 
 ---
 
-## Connect AI Coding Agents (MCP Server)
+## Connect AI Coding Agents (MCP Server + Native Side-Pane MCP App)
 
-CodeMap exposes **18 deterministic MCP tools** over stdio so Claude Code, Cursor, Codex, Windsurf, or Antigravity can switch repositories dynamically, query verified architecture facts, cross-service runtime seams, Git hotspots, co-design blueprints live, **isolate & build any cross-service Product Feature from scratch**, and **fly your open CodeMap browser canvas in real time**.
+CodeMap exposes **19 deterministic MCP tools** + a **self-contained SEP-1865 MCP App (`ui://codemap/atlas.html`)** over stdio so Antigravity, Claude Code, Cursor, Codex, and Windsurf can switch repositories dynamically, query verified architecture facts, cross-service runtime seams, Git hotspots, co-design blueprints live, **isolate & build any cross-service Product Feature from scratch**, and **open the interactive CodeMap Atlas right in the Side Pane beside your chat** (with automatic local loopback browser fallback for terminal-only CLIs).
 
 Add to your agent's MCP config:
 
@@ -78,6 +78,7 @@ Add to your agent's MCP config:
 | `codemap_feature_map`      | Left-to-right cumulative Feature Evolution across folders                                      |
 | `codemap_diff`             | Architectural diff against any git ref (`HEAD`, `HEAD~1`, `main`, SHA)                         |
 | `codemap_plan_move`        | Read-only folder refactoring simulator with exact import rewrites & agent brief                |
+| `codemap_open_atlas`       | Open the interactive Side-Pane CodeMap Atlas directly beside chat (optional `feature` filter)  |
 | `codemap_open_workspace`   | Switch the live MCP server to any local repo path dynamically (zero config/restart needed)     |
 | `codemap_feature_story`    | Isolate a cross-service Product Feature (DB → Agent → API → UI) & build it from scratch live   |
 | `codemap_focus`            | Fly the user's open browser canvas live to any altitude (world, module, logic, feature)        |

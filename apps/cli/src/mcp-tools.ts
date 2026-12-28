@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   AnalysisInputError,
   type ArchitectureBlueprint,
@@ -7,12 +10,14 @@ import {
   type BlueprintRule,
   type BlueprintTemplateId,
   blueprintToBuildSequence,
+  buildCapabilityMap,
   buildCustomFeatureStory,
   type CapabilityLayer,
   type CustomFeatureModuleSpec,
   createStarterBlueprint,
   diffArchitectures,
   discoverProductCapabilities,
+  explainLogicNode,
   formatBlueprintAgentBrief,
   formatRefactorBrief,
   type MoveProposal,
@@ -58,6 +63,45 @@ const blueprintWriteAnnotations = {
   idempotentHint: true,
   openWorldHint: false,
 } as const;
+
+export const CODEMAP_APP_URI = "ui://codemap/atlas.html";
+
+const sidePaneToolMeta = {
+  ui: { resourceUri: CODEMAP_APP_URI },
+  "com.google.antigravity/ui": {
+    entrypoints: [{ type: "aux_pane", title: "CodeMap", hideFloatingComposer: true }],
+  },
+} as const;
+
+const atlasEntrypointMeta = {
+  ui: { resourceUri: CODEMAP_APP_URI },
+  "com.google.antigravity/ui": {
+    entrypoints: [
+      { type: "aux_pane", title: "CodeMap Atlas", hideFloatingComposer: true },
+      { type: "global", title: "CodeMap Atlas" },
+    ],
+  },
+} as const;
+
+const appOnlyToolMeta = {
+  ui: { visibility: ["app"] },
+} as const;
+
+function loadAtlasHtml(): string {
+  const override = process.env["CODEMAP_APP_HTML"]?.trim();
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    ...(override ? [override] : []),
+    join(here, "assets", "mcp-app", "atlas.html"),
+    join(here, "..", "dist", "assets", "mcp-app", "atlas.html"),
+  ];
+  for (const path of candidates) {
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new AnalysisInputError(
+    "Missing CodeMap MCP App bundle (assets/mcp-app/atlas.html). Run `pnpm build` first.",
+  );
+}
 
 export const mcpTools = [
   {
@@ -423,6 +467,7 @@ export const mcpTools = [
       additionalProperties: false,
     },
     annotations: blueprintWriteAnnotations,
+    _meta: sidePaneToolMeta,
   },
   {
     name: "codemap_tour",
@@ -475,6 +520,7 @@ export const mcpTools = [
       additionalProperties: false,
     },
     annotations: blueprintWriteAnnotations,
+    _meta: sidePaneToolMeta,
   },
   {
     name: "codemap_seams",
@@ -575,6 +621,7 @@ export const mcpTools = [
       additionalProperties: false,
     },
     annotations: blueprintWriteAnnotations,
+    _meta: sidePaneToolMeta,
   },
   {
     name: "codemap_open_workspace",
@@ -597,6 +644,66 @@ export const mcpTools = [
       additionalProperties: false,
     },
     annotations: blueprintWriteAnnotations,
+  },
+  {
+    name: "codemap_open_atlas",
+    description:
+      "Open CodeMap's interactive 4-mode spatial Atlas directly in the Side Pane (or full-page sidebar) showing the System Map, Product Capabilities, Cross-Service Feature Builder, and Plain-English Logic Flowcharts.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        feature: {
+          type: "string",
+          description:
+            "Optional Product Feature name to open immediately in Build-From-Scratch mode.",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+    _meta: atlasEntrypointMeta,
+  },
+  {
+    name: "codemap_app_snapshot",
+    description:
+      "Internal MCP App data loader returning bounded System Map areas, edges, and Product Capabilities.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+    _meta: appOnlyToolMeta,
+  },
+  {
+    name: "codemap_app_capability",
+    description:
+      "Internal MCP App data loader returning a cross-service ProductCapabilityMap by id or query.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        query: { type: "string" },
+      },
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+    _meta: appOnlyToolMeta,
+  },
+  {
+    name: "codemap_app_module_logic",
+    description:
+      "Internal MCP App data loader returning Level 4 Plain-English function logic flowcharts for one module.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        moduleId: { type: "string" },
+      },
+      required: ["moduleId"],
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+    _meta: appOnlyToolMeta,
   },
 ] as const;
 
@@ -1278,6 +1385,95 @@ function handleImpact(
   };
 }
 
+function buildAppSnapshot(
+  analysis: Analysis,
+  sources: ReadonlyMap<string, string> | undefined,
+  rootDir: string,
+) {
+  const { index } = analysis;
+  const arch = analysis.intent();
+  const byId = new Map(index.modules.map((m) => [m.id, m]));
+  const grouped = new Map<string, Module[]>();
+  const edgeMap = new Map<string, { from: string; to: string; declarations: number }>();
+
+  for (const mod of index.modules) {
+    const key = groupKey(mod);
+    const list = grouped.get(key) ?? [];
+    list.push(mod);
+    grouped.set(key, list);
+    for (const dep of mod.dependencies) {
+      if (!dep.target) continue;
+      const target = byId.get(dep.target);
+      if (!target) continue;
+      const to = groupKey(target);
+      if (to === key) continue;
+      const pair = `${key}\0${to}`;
+      const edge = edgeMap.get(pair) ?? { from: key, to, declarations: 0 };
+      edge.declarations++;
+      edgeMap.set(pair, edge);
+    }
+  }
+
+  const areas = [...grouped.entries()]
+    .map(([group, mods]) => {
+      const info = arch.groups[group];
+      const sortedMods = [...mods]
+        .sort((a, b) => {
+          const impA = arch.modules[a.id]?.importance ?? 0;
+          const impB = arch.modules[b.id]?.importance ?? 0;
+          return impB - impA || a.path.localeCompare(b.path);
+        })
+        .slice(0, 12)
+        .map((m) => {
+          const mi = arch.modules[m.id];
+          return {
+            id: m.id,
+            path: m.path,
+            role: mi?.roleLabel ?? "Module",
+            intent: mi?.intent ?? "",
+          };
+        });
+      return {
+        group,
+        name: info?.name ?? group,
+        role: info?.roleLabel ?? "Module",
+        mainModule: info?.mainModulePath ?? null,
+        summary: info?.summary ?? "",
+        moduleCount: mods.length,
+        modules: sortedMods,
+      };
+    })
+    .sort((a, b) => b.moduleCount - a.moduleCount || a.group.localeCompare(b.group))
+    .slice(0, 40);
+
+  const visible = new Set(areas.map((a) => a.group));
+  const edges = [...edgeMap.values()]
+    .filter((e) => visible.has(e.from) && visible.has(e.to))
+    .sort((a, b) => b.declarations - a.declarations || a.from.localeCompare(b.from))
+    .slice(0, 120);
+
+  const seams = sources ? analyzeRuntimeSeams(index, sources) : undefined;
+  const capabilities = discoverProductCapabilities(index, arch, seams)
+    .slice(0, 20)
+    .map((c) => ({
+      id: c.id,
+      title: c.title,
+      summary: c.summary,
+      layers: c.layers,
+      moduleCount: c.moduleCount,
+      seamCount: c.seamCount,
+    }));
+
+  return {
+    repository: index.repository,
+    rootDir,
+    moduleCount: index.modules.length,
+    areas,
+    edges,
+    capabilities,
+  };
+}
+
 function rpcResult(id: string | number | null, result: unknown) {
   return JSON.stringify({ jsonrpc: "2.0", id, result });
 }
@@ -1336,12 +1532,52 @@ export function createMcpHandler(
         typeof requested === "string" && protocolVersions.has(requested) ? requested : "2025-03-26";
       return rpcResult(id, {
         protocolVersion,
-        capabilities: { tools: {} },
-        serverInfo: { name: "codemap", version: "0.1.0" },
+        capabilities: { tools: {}, resources: {} },
+        serverInfo: { name: "codemap", version: "0.1.2" },
       });
     }
     if (request.method === "ping") {
       return isNotification ? null : rpcResult(id, {});
+    }
+    if (request.method === "resources/list") {
+      return rpcResult(id, {
+        resources: [
+          {
+            uri: CODEMAP_APP_URI,
+            name: "CodeMap Atlas",
+            description:
+              "Interactive spatial architecture atlas (System Map, Cross-Service Feature Builder, Plain-English Logic Flowcharts, and Guided Tour) rendered directly inside the host side pane.",
+            mimeType: "text/html;profile=mcp-app",
+            _meta: { ui: { prefersBorder: false } },
+          },
+        ],
+      });
+    }
+    if (request.method === "resources/read") {
+      if (!isRecord(request.params) || typeof request.params["uri"] !== "string") {
+        return rpcError(id, -32602, "Expected resource uri.");
+      }
+      const uri = request.params["uri"];
+      if (uri !== CODEMAP_APP_URI) {
+        return rpcError(id, -32602, `Unknown resource: ${uri}`);
+      }
+      try {
+        const html = loadAtlasHtml();
+        return rpcResult(id, {
+          contents: [
+            {
+              uri: CODEMAP_APP_URI,
+              mimeType: "text/html;profile=mcp-app",
+              text: html,
+              _meta: { ui: { prefersBorder: false } },
+            },
+          ],
+        });
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Failed to load CodeMap MCP App bundle.";
+        return rpcError(id, -32603, message);
+      }
     }
     if (request.method === "tools/list") {
       return rpcResult(id, { tools: mcpTools });
@@ -1865,6 +2101,95 @@ export function createMcpHandler(
               hint: delivery.delivered
                 ? `Isolated "${story.title}" (${story.modules.length} modules across ${story.layers.join(" -> ")}) is now live on ${delivery.canvasUrl} with the Build From Scratch stepper.`
                 : `Feature story "${story.title}" prepared (${story.modules.length} modules). Ask the user to run \`npx codemap-dev\` and the isolated cross-service Feature Canvas will launch automatically.`,
+            };
+            break;
+          }
+          case "codemap_open_atlas": {
+            const feature = readOptionalString(args, "feature")?.trim();
+            if (feature) {
+              const seamReport = analyzeRuntimeSeams(analysis.index, sources ?? new Map());
+              const story = buildCustomFeatureStory(analysis.index, analysis.intent(), seamReport, {
+                query: feature,
+                buildFromScratch: true,
+              });
+              if (story.modules.length > 0) {
+                data = {
+                  opened: true,
+                  repository: analysis.index.repository,
+                  rootDir,
+                  story,
+                };
+                break;
+              }
+            }
+            data = buildAppSnapshot(analysis, sources, rootDir);
+            break;
+          }
+          case "codemap_app_snapshot": {
+            data = buildAppSnapshot(analysis, sources, rootDir);
+            break;
+          }
+          case "codemap_app_capability": {
+            const capId = readOptionalString(args, "id")?.trim();
+            const query = readOptionalString(args, "query")?.trim();
+            const seamReport = analyzeRuntimeSeams(analysis.index, sources ?? new Map());
+            const arch = analysis.intent();
+            if (capId) {
+              const caps = discoverProductCapabilities(analysis.index, arch, seamReport);
+              const matched = caps.find((c) => c.id === capId);
+              if (matched) {
+                data = buildCapabilityMap(analysis.index, arch, seamReport, {
+                  id: matched.id,
+                  title: matched.title,
+                  summary: matched.summary,
+                  source: "discovered",
+                  moduleIds: matched.moduleIds,
+                  buildFromScratch: true,
+                });
+                break;
+              }
+            }
+            const term = query || capId;
+            if (!term) {
+              throw new AnalysisInputError("Provide a capability id or query.");
+            }
+            const story = buildCustomFeatureStory(analysis.index, arch, seamReport, {
+              query: term,
+              buildFromScratch: true,
+            });
+            if (story.modules.length === 0) {
+              throw new AnalysisInputError(`No indexed modules matched capability "${term}".`);
+            }
+            data = story;
+            break;
+          }
+          case "codemap_app_module_logic": {
+            const modRef = readRequiredString(args, "moduleId").trim();
+            const mod = findModule(analysis.index.modules, modRef);
+            if (!mod) {
+              throw new AnalysisInputError(`Module not found in index: ${modRef}`);
+            }
+            const logic = analysis.fileLogic(mod.id);
+            data = {
+              moduleId: logic.moduleId,
+              path: logic.path,
+              rootDir,
+              functions: logic.functions.slice(0, 24).map((fn) => ({
+                id: fn.id,
+                name: fn.name,
+                params: fn.params,
+                nodes: fn.diagram.nodes.map((n) => ({
+                  id: n.id,
+                  kind: n.kind,
+                  label: n.label,
+                  plainText: explainLogicNode(n).headline,
+                })),
+                edges: fn.diagram.edges.map((e) => ({
+                  from: e.from,
+                  to: e.to,
+                  ...(e.label ? { label: e.label } : {}),
+                })),
+              })),
             };
             break;
           }
