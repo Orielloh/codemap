@@ -2,6 +2,8 @@
 
 **Google Maps for code.** A local-first, deterministic spatial architecture environment for engineers and AI coding agents.
 
+[![CodeMap — Google Maps for Code](site/assets/codemap-hero.png)](https://codemap.codemap-f74.workers.dev)
+
 **[Try the Live Interactive Demo →](https://codemap.codemap-f74.workers.dev)** _(zero install — explore a polyglot TypeScript/Python/Go/Rust SaaS repo and CodeMap's own 111-file monorepo)_
 
 CodeMap turns any **TypeScript, JavaScript, Python, Go, or Rust** repository into an interactive, multi-level visual map — from a 10,000-foot system overview all the way down to computer logic flowcharts translated into plain English. Zero telemetry, zero cloud uploads, zero AI hallucinations.
