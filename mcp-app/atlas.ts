@@ -172,6 +172,8 @@ let orientation: Orientation = "horizontal";
 let darkSurface = false;
 let plainEnglish = true;
 let snapshot: AppSnapshot | undefined;
+let snapshotPromise: Promise<AppSnapshot | undefined> | undefined;
+let loadingInitial = true;
 let expandedArea: string | undefined;
 let activeStory: FeatureStory | undefined;
 let buildCursor = 1;
@@ -199,7 +201,7 @@ viewport.append(world, zoomBox);
 shell.append(topbar, subbar, viewport, dock);
 document.body.append(shell);
 
-const app = new App({ name: "CodeMap Atlas", version: "0.1.2" }, {});
+const app = new App({ name: "CodeMap Atlas", version: "0.1.3" }, {}, { autoResize: false });
 
 function stopAuto() {
   if (autoTimer !== undefined) {
@@ -216,16 +218,24 @@ function applyTransform(glide = false) {
 }
 
 function fitWorld(glide = true) {
-  const rect = viewport.getBoundingClientRect();
-  const vw = Math.max(240, rect.width - 36);
-  const vh = Math.max(220, rect.height - 36);
-  const s = Math.max(0.28, Math.min(1.05, Math.min(vw / worldBounds.w, vh / worldBounds.h)));
-  cam = {
-    scale: s,
-    x: Math.round((rect.width - worldBounds.w * s) / 2),
-    y: Math.round((rect.height - worldBounds.h * s) / 2),
+  const apply = () => {
+    const rect = viewport.getBoundingClientRect();
+    if (rect.width < 40 || rect.height < 40) return;
+    const vw = Math.max(240, rect.width - 36);
+    const vh = Math.max(220, rect.height - 36);
+    const s = Math.max(0.28, Math.min(1.05, Math.min(vw / worldBounds.w, vh / worldBounds.h)));
+    cam = {
+      scale: s,
+      x: Math.round((rect.width - worldBounds.w * s) / 2),
+      y: Math.round((rect.height - worldBounds.h * s) / 2),
+    };
+    applyTransform(glide);
   };
-  applyTransform(glide);
+  if (viewport.getBoundingClientRect().width < 40) {
+    requestAnimationFrame(apply);
+  } else {
+    apply();
+  }
 }
 
 function focusBox(box: { x: number; y: number; w: number; h: number }, preferredScale = 0.96) {
@@ -353,9 +363,14 @@ async function callAppTool<T>(name: string, args: Record<string, unknown> = {}):
 
 async function ensureSnapshot(): Promise<AppSnapshot | undefined> {
   if (snapshot) return snapshot;
-  const loaded = await callAppTool<AppSnapshot>("codemap_app_snapshot");
-  if (loaded) snapshot = loaded;
-  return snapshot;
+  if (!snapshotPromise) {
+    snapshotPromise = callAppTool<AppSnapshot>("codemap_app_snapshot").then((loaded) => {
+      if (loaded) snapshot = loaded;
+      snapshotPromise = undefined;
+      return snapshot;
+    });
+  }
+  return snapshotPromise;
 }
 
 async function openModuleLogic(moduleId: string, functionName?: string) {
@@ -497,6 +512,16 @@ function renderSubbar() {
 function renderSystemCanvas() {
   world.replaceChildren();
   cardBoxes = new Map();
+  if (loadingInitial && !snapshot) {
+    const empty = el("div", "empty-state");
+    empty.append(
+      el("strong", "", "Loading CodeMap Atlas…"),
+      el("span", "", "Indexing repository structure and architectural links."),
+    );
+    world.append(empty);
+    worldBounds = { w: 420, h: 200 };
+    return;
+  }
   if (!snapshot || snapshot.areas.length === 0) {
     const empty = el("div", "empty-state");
     empty.append(
@@ -515,8 +540,8 @@ function renderSystemCanvas() {
   const areas = snapshot.areas;
   const cols =
     orientation === "horizontal" ? Math.min(3, Math.max(1, Math.ceil(Math.sqrt(areas.length)))) : 1;
-  const cardW = 260;
-  const cardH = 114;
+  const cardW = 264;
+  const cardH = 128;
   const gapX = 56;
   const gapY = 28;
   const pad = 36;
@@ -561,10 +586,11 @@ function renderSystemCanvas() {
     const box = cardBoxes.get(area.group);
     if (!box) continue;
     const card = el("div", expandedArea === area.group ? "node-card selected" : "node-card");
+    card.dataset["areaGroup"] = area.group;
     card.style.left = `${box.x}px`;
     card.style.top = `${box.y}px`;
     card.style.width = `${box.w}px`;
-    card.style.minHeight = `${box.h}px`;
+    card.style.height = `${box.h}px`;
 
     const top = el("div", "node-top");
     top.append(el("span", "step-sq", `${area.moduleCount}`), el("strong", "node-name", area.name));
@@ -584,13 +610,15 @@ function renderSystemCanvas() {
     card.append(top, sub, note, acts);
     card.onclick = () => {
       expandedArea = area.group;
+      for (const node of world.querySelectorAll<HTMLElement>(".node-card[data-area-group]")) {
+        node.classList.toggle("selected", node.dataset["areaGroup"] === area.group);
+      }
       void attachContext({
         label: area.name,
         ...(area.mainModule ? { path: area.mainModule } : {}),
         detail: `${area.role} (${area.moduleCount} files): ${area.summary}`,
         prompt: `Explain the architecture and responsibilities of ${area.group} (${area.name}) in CodeMap.`,
       });
-      renderSystemCanvas();
     };
     world.append(card);
   }
@@ -631,8 +659,8 @@ function renderFeatureCanvas(glideToStep = false) {
     byLayer.set(m.layer, arr);
   }
 
-  const cardW = 248;
-  const cardH = 104;
+  const cardW = 256;
+  const cardH = 118;
   const pad = 32;
   let totalW = 0;
   let totalH = 0;
@@ -760,7 +788,7 @@ function renderFeatureCanvas(glideToStep = false) {
     card.style.left = `${box.x}px`;
     card.style.top = `${box.y}px`;
     card.style.width = `${box.w}px`;
-    card.style.minHeight = `${box.h}px`;
+    card.style.height = `${box.h}px`;
 
     const top = el("div", "node-top");
     top.append(
@@ -1177,10 +1205,11 @@ async function handleToolPayload(raw: unknown) {
 
 // Register handlers BEFORE connect() so no initial notification is missed!
 app.ontoolinput = () => {
-  renderTopbar();
+  // Keep UI completely stable while tool arguments stream in; render once result arrives.
 };
 
 app.ontoolresult = (result) => {
+  loadingInitial = false;
   if (result.structuredContent) {
     void handleToolPayload(result.structuredContent);
     return;
@@ -1196,14 +1225,17 @@ app.ontoolresult = (result) => {
 };
 
 async function boot() {
-  await app.connect();
   // Always open on Swiss architectural light drafting paper (#F4F3EE); users can toggle Dark anytime.
   delete document.documentElement.dataset["atlasTheme"];
   // Auto-adapt orientation when initially mounted in a narrow side pane.
   if (window.innerWidth < 680) orientation = "vertical";
-  renderAll(true);
+  renderTopbar();
+  renderSystemCanvas();
+  renderDock();
+  await app.connect();
   if (!snapshot && !activeStory && !activeTour && !activeLogic) {
     await ensureSnapshot();
+    loadingInitial = false;
     renderAll(true);
   }
 }
