@@ -35,17 +35,29 @@ const bundledCss = await build({
   write: false,
 });
 
-const js = bundledJs.outputFiles[0]?.text ?? "";
-const css = bundledCss.outputFiles[0]?.text ?? "";
+const safeCss = (bundledCss.outputFiles[0]?.text ?? "").replace(/<\/style/gi, "<\\/style");
+const safeJs = (bundledJs.outputFiles[0]?.text ?? "")
+  .replace(/<\/script/gi, "<\\/script")
+  .replace(/<!--/g, "<\\!--");
 
 // Transform the REAL apps/canvas/index.html into a single zero-external-request MCP App bundle.
+// IMPORTANT: Use a replacer function `() => ...` so `$&`, `$'`, and `` $` `` inside minified JS
+// (e.g. Zod / MCP SDK) are NEVER expanded as String.prototype.replace() patterns!
 let html = readFileSync(resolve(root, "apps/canvas/index.html"), "utf8");
 html = html.replace(/<link rel="stylesheet" href="\/[^"]+">\s*/g, "");
 html = html.replace(/<!--workspace-imports-->\s*/g, "");
-html = html.replace(
-  /<script type="module" src="\/dist\/index\.js"><\/script>/,
-  `<style>${css.replaceAll("</style>", "<\\/style>")}</style>\n<script type="module">${js.replaceAll("</script>", "<\\/script>")}</script>`,
-);
+const scriptTag = '<script type="module" src="/dist/index.js"></script>';
+if (!html.includes(scriptTag)) {
+  throw new Error(`Expected ${scriptTag} in apps/canvas/index.html`);
+}
+html = html.replace(scriptTag, () => `<style>${safeCss}</style>`);
+html = html.replace(/<\/body>/i, () => `<script type="module">${safeJs}</script>\n</body>`);
+
+// Sanity check: ensure the bundled inline script never contains an unescaped closing </script> tag.
+const scriptCloseCount = (html.match(/<\/script>/gi) ?? []).length;
+if (scriptCloseCount !== 1) {
+  throw new Error(`Expected exactly 1 </script> tag in atlas.html, found ${scriptCloseCount}`);
+}
 
 mkdirSync(dirname(outFile), { recursive: true });
 writeFileSync(outFile, html, "utf8");

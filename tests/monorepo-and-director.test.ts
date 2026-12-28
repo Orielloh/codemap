@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   analyzeArchitectureIntent,
@@ -8,9 +12,15 @@ import {
   discoverPlatformFeatures,
   discoverProductCapabilities,
   moduleId,
+  type ProductCapabilityMap,
   type ProjectIndex,
 } from "@codemap/air";
 import { PolyglotProject } from "@codemap/typescript-analysis";
+import { startCanvas } from "../apps/cli/dist/canvas.js";
+import {
+  dispatchCanvasDirective,
+  unregisterCanvasSession,
+} from "../apps/cli/dist/director-bridge.js";
 import { parseGitChurnAndCoChange } from "../apps/cli/dist/git-overlays.js";
 import { createMcpHandler } from "../apps/cli/dist/mcp-tools.js";
 
@@ -807,6 +817,11 @@ test("MCP App serves ui://codemap/atlas.html and powers snapshot, capability, an
   assert.ok((bundle?.text.length ?? 0) > 5000, "bundled atlas HTML should be non-trivial");
   assert.ok(Buffer.byteLength(bundle?.text ?? "") < 1024 * 1024, "bundle stays under 1 MiB");
   assert.match(bundle?.text ?? "", /<!DOCTYPE html>/i);
+  assert.equal(
+    (bundle?.text.match(/<\/script>/gi) ?? []).length,
+    1,
+    "inline bundle must have exactly one </script> closing tag (no $& expansion corruption)",
+  );
 
   const openRaw = handle(
     JSON.stringify({
@@ -862,4 +877,134 @@ test("MCP App serves ui://codemap/atlas.html and powers snapshot, capability, an
   assert.equal(logicRes.result.structuredContent.functions[0]?.name, "scoreReview");
   assert.ok((logicRes.result.structuredContent.functions[0]?.nodes.length ?? 0) >= 2);
   assert.ok(logicRes.result.structuredContent.functions[0]?.nodes[0]?.plainText.length);
+});
+
+test("dispatchCanvasDirective authenticates with X-CodeMap, switches live Canvas workspace, and streams large feature-story over SSE", async () => {
+  const repoA = mkdtempSync(join(tmpdir(), "codemap-sync-a-"));
+  const repoB = mkdtempSync(join(tmpdir(), "codemap-sync-b-"));
+  const tsconfig = JSON.stringify({
+    compilerOptions: { target: "ES2022", module: "ESNext", strict: true },
+    include: ["*.ts"],
+  });
+  writeFileSync(join(repoA, "tsconfig.json"), tsconfig);
+  writeFileSync(join(repoA, "a.ts"), "export const a = 1;\n");
+  writeFileSync(join(repoB, "tsconfig.json"), tsconfig);
+  writeFileSync(join(repoB, "b.ts"), "export const b = 2;\n");
+
+  const server = startCanvas({ args: [repoA], port: 0, autoOpen: false });
+  try {
+    await new Promise<void>((resolveReady) => {
+      if (server.listening) resolveReady();
+      else server.once("listening", () => resolveReady());
+    });
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== "string");
+
+    const received = new Promise<string>((resolveEvent, rejectEvent) => {
+      const timer = setTimeout(
+        () => rejectEvent(new Error("Timed out waiting for SSE directive")),
+        4000,
+      );
+      const sseReq = httpRequest(
+        {
+          hostname: "127.0.0.1",
+          port: addr.port,
+          path: "/agent/events",
+          method: "GET",
+          headers: { "Sec-Fetch-Site": "same-origin" },
+        },
+        (res) => {
+          assert.equal(res.statusCode, 200);
+          let buf = "";
+          res.setEncoding("utf8");
+          res.on("data", (chunk: string) => {
+            buf += chunk;
+            const match = /event: directive\ndata: (.+)\n\n/.exec(buf);
+            if (match?.[1]) {
+              clearTimeout(timer);
+              res.destroy();
+              resolveEvent(match[1]);
+            }
+          });
+        },
+      );
+      sseReq.on("error", () => {});
+      sseReq.end();
+    });
+
+    await new Promise((r) => setTimeout(r, 80));
+
+    // > 64 KiB payload to verify the enlarged /agent/directive limit works for 48-module stories.
+    const largeNarration = "Detailed plain-English narration. ".repeat(2400);
+    const story: ProductCapabilityMap = {
+      repository: "repo-b",
+      revision: "rev-b",
+      id: "story:review-agent",
+      title: "Review Agent Architecture",
+      summary: "End-to-end 5-layer feature story.",
+      source: "agent-curated",
+      layers: ["database", "core", "agent", "api", "ui"],
+      modules: [
+        {
+          moduleId: "module:repo-b/b.ts",
+          path: "b.ts",
+          folder: ".",
+          layer: "core",
+          buildStep: 1,
+          roleLabel: "Module",
+          narration: largeNarration,
+          primarySymbols: ["b"],
+          importedFrom: [],
+          providesTo: [],
+        },
+      ],
+      edges: [],
+      buildFromScratch: true,
+    };
+
+    const result = dispatchCanvasDirective(repoB, { kind: "feature-story", story });
+    assert.equal(result.delivered, true);
+
+    const rawDirective = await received;
+    const parsed = JSON.parse(rawDirective) as {
+      kind: string;
+      rootDir?: string;
+      story?: { title: string };
+    };
+    assert.equal(parsed.kind, "feature-story");
+    assert.equal(parsed.story?.title, "Review Agent Architecture");
+    assert.ok(parsed.rootDir);
+
+    // Verify Canvas server also switched active workspace to repoB.
+    const wsJson = await new Promise<string>((resolveWs, rejectWs) => {
+      const wsReq = httpRequest(
+        {
+          hostname: "127.0.0.1",
+          port: addr.port,
+          path: "/workspaces",
+          method: "GET",
+          headers: { "X-CodeMap": "canvas", "Sec-Fetch-Site": "same-origin" },
+        },
+        (res) => {
+          assert.equal(res.statusCode, 200);
+          let body = "";
+          res.setEncoding("utf8");
+          res.on("data", (chunk: string) => {
+            body += chunk;
+          });
+          res.on("end", () => resolveWs(body));
+        },
+      );
+      wsReq.on("error", rejectWs);
+      wsReq.end();
+    });
+    const wsState = JSON.parse(wsJson) as { active: { rootDir: string } };
+    assert.equal(wsState.active.rootDir.toLowerCase(), repoB.toLowerCase());
+  } finally {
+    unregisterCanvasSession(repoA);
+    unregisterCanvasSession(repoB);
+    await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+    rmSync(repoA, { recursive: true, force: true });
+    rmSync(repoB, { recursive: true, force: true });
+  }
 });
