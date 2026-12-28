@@ -138,6 +138,7 @@ const pkg = {
   bugs: {
     url: "https://github.com/Orielloh/codemap/issues",
   },
+  author: "LightAll Innovations",
   license: "MIT",
   type: "module",
   engines: {
