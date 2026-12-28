@@ -178,6 +178,19 @@
     </div>
     <div id="repo-status" role="status"></div>
     <div id="repo-recent"></div>
+    <div class="repo-greenfield">
+      <div class="repo-greenfield-title">Start a new blank architecture</div>
+      <p class="repo-modal-hint">Create or open an empty folder with a live <code>codemap.blueprint.json</code> to design your system visually before writing code.</p>
+      <div class="repo-greenfield-row">
+        <input id="bp-new-target" type="text" placeholder="C:\path\to\new-project" aria-label="New architecture folder path">
+        <select id="bp-new-template" aria-label="Starter blueprint template">
+          <option value="blank">Blank canvas</option>
+          <option value="fullstack">Full-Stack App</option>
+          <option value="cli-engine">CLI / Engine</option>
+        </select>
+        <button type="button" id="bp-new-create">Create Blueprint</button>
+      </div>
+    </div>
   </div>
 </dialog>
 <dialog id="export-modal" aria-label="Export architecture">

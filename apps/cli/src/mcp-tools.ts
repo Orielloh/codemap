@@ -1,15 +1,26 @@
 import {
   AnalysisInputError,
+  type ArchitectureBlueprint,
+  type BlueprintLink,
+  type BlueprintModule,
+  type BlueprintRule,
+  type BlueprintTemplateId,
+  blueprintToBuildSequence,
+  createStarterBlueprint,
   diffArchitectures,
+  formatBlueprintAgentBrief,
   formatRefactorBrief,
   type MoveProposal,
+  type PolyglotProject,
   recommendMoveTargets,
+  reconcileBlueprint,
   simulateFolderRefactor,
   TypeScriptProject,
 } from "@codemap/typescript-analysis";
+import { readWorkspaceBlueprint, writeWorkspaceBlueprint } from "./blueprint-io.js";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
 
-type Analysis = ReturnType<TypeScriptProject["analyze"]>;
+type Analysis = ReturnType<PolyglotProject["analyze"]>;
 type Module = Analysis["index"]["modules"][number];
 type Diagnostics = ReturnType<Analysis["diagnostics"]>;
 
@@ -24,6 +35,13 @@ const protocolVersions = new Set(["2025-03-26", "2024-11-05"]);
 
 const readOnlyAnnotations = {
   readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const;
+
+const blueprintWriteAnnotations = {
+  readOnlyHint: false,
   destructiveHint: false,
   idempotentHint: true,
   openWorldHint: false,
@@ -271,6 +289,86 @@ export const mcpTools = [
           },
         },
       },
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+  },
+  {
+    name: "codemap_blueprint_read",
+    description:
+      "Read codemap.blueprint.json from the workspace, compute the ordered build sequence (foundations -> entry points), and reconcile planned modules, supply links, and guardrails against the live indexed codebase.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        includeBrief: {
+          type: "boolean",
+          description: "Include a copy-ready Markdown agent implementation brief (default false).",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+  },
+  {
+    name: "codemap_blueprint_upsert",
+    description:
+      "Collaboratively create or update codemap.blueprint.json for greenfield or brownfield architecture co-design. Accepts either a complete blueprint object OR incremental updates (title, description, template, layers, upsertModules, removeModuleIds, upsertLinks, removeLinks, upsertRules). Validates strictly and writes codemap.blueprint.json so CodeMap's live canvas updates immediately.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        blueprint: {
+          type: "object",
+          description: "Optional complete ArchitectureBlueprint JSON object (schemaVersion: 1).",
+        },
+        title: { type: "string", description: "Blueprint title." },
+        description: { type: "string", description: "High-level architectural intent." },
+        template: {
+          type: "string",
+          enum: ["blank", "fullstack", "cli-engine"],
+          description: "Starter template when initializing a brand-new blueprint.",
+        },
+        layers: {
+          type: "array",
+          items: { type: "string" },
+          description: "Ordered layer names from foundations (left) to entry points (right).",
+        },
+        upsertModules: {
+          type: "array",
+          description: "Planned modules to add or update (matched by id).",
+          items: { type: "object" },
+        },
+        removeModuleIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "Module IDs to remove from the blueprint (also prunes incident links).",
+        },
+        upsertLinks: {
+          type: "array",
+          description: "Supply links ({ from, to, reason? }) to add or update.",
+          items: { type: "object" },
+        },
+        removeLinks: {
+          type: "array",
+          description: "Supply links ({ from, to }) to remove.",
+          items: { type: "object" },
+        },
+        upsertRules: {
+          type: "array",
+          description: "Boundary guardrail rules ({ from, to, reason }) to add or replace.",
+          items: { type: "object" },
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: blueprintWriteAnnotations,
+  },
+  {
+    name: "codemap_blueprint_verify",
+    description:
+      "Verify actual workspace code against codemap.blueprint.json: reports completion percentage, planned/partial/implemented modules, missing functions/exports/links, unplanned file drift, boundary guardrail violations, and the exact next recommended module to build.",
+    inputSchema: {
+      type: "object",
+      properties: {},
       additionalProperties: false,
     },
     annotations: readOnlyAnnotations,
@@ -849,7 +947,9 @@ function rpcError(id: string | number | null, code: number, message: string) {
 
 export function createMcpHandler(
   load: () => { analysis: Analysis; diagnostics: () => Diagnostics },
+  options?: { readonly rootDir?: string },
 ) {
+  const rootDir = options?.rootDir ?? process.cwd();
   return function handleMessage(raw: string): string | null {
     let parsed: unknown;
     try {
@@ -1054,6 +1154,173 @@ export function createMcpHandler(
               plan,
               brief: formatRefactorBrief(plan),
               ...(recommendations ? { recommendations } : {}),
+            };
+            break;
+          }
+          case "codemap_blueprint_read": {
+            const loaded = readWorkspaceBlueprint(rootDir);
+            const includeBrief = args["includeBrief"] === true;
+            if (!loaded.exists || !loaded.blueprint) {
+              data = {
+                exists: false,
+                file: loaded.path,
+                blueprint: null,
+                reconciliation: null,
+                buildOrder: null,
+              };
+            } else {
+              const reconciliation = reconcileBlueprint(loaded.blueprint, analysis.index);
+              const buildOrder = blueprintToBuildSequence(loaded.blueprint);
+              data = {
+                exists: true,
+                file: loaded.path,
+                stamp: loaded.stamp,
+                blueprint: loaded.blueprint,
+                reconciliation,
+                buildOrder,
+                ...(includeBrief
+                  ? { brief: formatBlueprintAgentBrief(loaded.blueprint, reconciliation) }
+                  : {}),
+              };
+            }
+            break;
+          }
+          case "codemap_blueprint_upsert": {
+            let candidate: unknown;
+            if (isRecord(args["blueprint"])) {
+              candidate = args["blueprint"];
+            } else {
+              const existing = readWorkspaceBlueprint(rootDir);
+              const tplRaw = readOptionalString(args, "template");
+              const tpl: BlueprintTemplateId =
+                tplRaw === "fullstack" || tplRaw === "cli-engine" ? tplRaw : "blank";
+              const base: ArchitectureBlueprint =
+                existing.blueprint ??
+                createStarterBlueprint(
+                  readOptionalString(args, "title") ?? analysis.index.repository,
+                  tpl,
+                );
+
+              const nextTitle = readOptionalString(args, "title") ?? base.title;
+              const nextDescription = readOptionalString(args, "description") ?? base.description;
+              const nextLayers = Array.isArray(args["layers"])
+                ? args["layers"].filter(
+                    (l): l is string => typeof l === "string" && l.trim().length > 0,
+                  )
+                : [...base.layers];
+
+              const removeIds = new Set(
+                Array.isArray(args["removeModuleIds"])
+                  ? args["removeModuleIds"].filter((v): v is string => typeof v === "string")
+                  : [],
+              );
+              const modMap = new Map<string, BlueprintModule>();
+              for (const m of base.modules) {
+                if (!removeIds.has(m.id)) modMap.set(m.id, m);
+              }
+              if (Array.isArray(args["upsertModules"])) {
+                for (const item of args["upsertModules"]) {
+                  if (!isRecord(item) || typeof item["id"] !== "string") {
+                    throw new AnalysisInputError(
+                      "Each upsertModules entry must be an object with id.",
+                    );
+                  }
+                  const prev = modMap.get(item["id"]);
+                  modMap.set(item["id"], {
+                    ...(prev ?? {}),
+                    ...(item as unknown as BlueprintModule),
+                  });
+                }
+              }
+
+              const linkMap = new Map<string, BlueprintLink>();
+              for (const l of base.links) {
+                if (!removeIds.has(l.from) && !removeIds.has(l.to)) {
+                  linkMap.set(`${l.from}->${l.to}`, l);
+                }
+              }
+              if (Array.isArray(args["removeLinks"])) {
+                for (const rl of args["removeLinks"]) {
+                  if (
+                    isRecord(rl) &&
+                    typeof rl["from"] === "string" &&
+                    typeof rl["to"] === "string"
+                  ) {
+                    linkMap.delete(`${rl["from"]}->${rl["to"]}`);
+                  }
+                }
+              }
+              if (Array.isArray(args["upsertLinks"])) {
+                for (const ul of args["upsertLinks"]) {
+                  if (
+                    !isRecord(ul) ||
+                    typeof ul["from"] !== "string" ||
+                    typeof ul["to"] !== "string"
+                  ) {
+                    throw new AnalysisInputError(
+                      "Each upsertLinks entry must have string from and to.",
+                    );
+                  }
+                  const reason = typeof ul["reason"] === "string" ? ul["reason"] : undefined;
+                  linkMap.set(`${ul["from"]}->${ul["to"]}`, {
+                    from: ul["from"],
+                    to: ul["to"],
+                    ...(reason ? { reason } : {}),
+                  });
+                }
+              }
+
+              const nextRules: BlueprintRule[] = Array.isArray(args["upsertRules"])
+                ? (args["upsertRules"] as unknown as BlueprintRule[])
+                : [...base.rules];
+
+              candidate = {
+                schemaVersion: 1,
+                title: nextTitle,
+                description: nextDescription,
+                updatedAt: new Date().toISOString(),
+                layers: nextLayers,
+                modules: [...modMap.values()],
+                links: [...linkMap.values()],
+                rules: nextRules,
+              };
+            }
+            const written = writeWorkspaceBlueprint(rootDir, candidate);
+            const reconciliation = reconcileBlueprint(written.blueprint, analysis.index);
+            const buildOrder = blueprintToBuildSequence(written.blueprint);
+            data = {
+              saved: true,
+              file: "codemap.blueprint.json",
+              stamp: written.stamp,
+              blueprint: written.blueprint,
+              reconciliation,
+              buildOrder,
+            };
+            break;
+          }
+          case "codemap_blueprint_verify": {
+            const loaded = readWorkspaceBlueprint(rootDir);
+            if (!loaded.exists || !loaded.blueprint) {
+              throw new AnalysisInputError(
+                "No codemap.blueprint.json found. Create one with codemap_blueprint_upsert first.",
+              );
+            }
+            const reconciliation = reconcileBlueprint(loaded.blueprint, analysis.index);
+            const nextStep = reconciliation.nextRecommendedId
+              ? (loaded.blueprint.modules.find((m) => m.id === reconciliation.nextRecommendedId) ??
+                null)
+              : null;
+            const passed =
+              reconciliation.violations.length === 0 &&
+              reconciliation.plannedCount === 0 &&
+              reconciliation.partialCount === 0;
+            data = {
+              passed,
+              title: loaded.blueprint.title,
+              completionPercent: reconciliation.completionPercent,
+              summary: `${reconciliation.implementedCount}/${reconciliation.totalPlanned} implemented, ${reconciliation.partialCount} partial, ${reconciliation.plannedCount} planned, ${reconciliation.unplannedCount} unplanned, ${reconciliation.violations.length} rule violations.`,
+              nextRecommendedStep: nextStep,
+              reconciliation,
             };
             break;
           }

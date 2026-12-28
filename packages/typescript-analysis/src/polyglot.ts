@@ -41,12 +41,14 @@ import { TypeScriptProject } from "./project.js";
 export class PolyglotProject {
   readonly #repository: string;
   readonly #config: string | undefined;
+  readonly #allowEmpty: boolean;
   #tsProject?: TypeScriptProject;
 
-  constructor(repository: string, config?: string) {
+  constructor(repository: string, config?: string, options?: { readonly allowEmpty?: boolean }) {
     validateRepository(repository);
     this.#repository = repository;
     this.#config = config;
+    this.#allowEmpty = options?.allowEmpty ?? false;
   }
 
   index(input: ReadonlyMap<string, string>, signal?: AbortSignal): ProjectIndex {
@@ -84,6 +86,22 @@ export class PolyglotProject {
         tsFiles.set(path, text);
         if (isTypeScriptSource(path) || isJavaScriptSource(path)) hasTsCode = true;
       }
+    }
+
+    // Greenfield / empty workspace support (0 indexed source files yet).
+    if (this.#allowEmpty && !hasTsCode && !hasPyCode && !hasGoCode && !hasRsCode) {
+      const hash = createHash("sha256").update(`empty:${this.#repository}`);
+      const emptyIndex: ProjectIndex = {
+        schemaVersion: 2,
+        scope: "polyglot-project",
+        evidence: "static",
+        repository: this.#repository,
+        config: "blueprint",
+        analyzer: "codemap-greenfield",
+        revision: `sha256:${hash.digest("hex")}`,
+        modules: [],
+      };
+      return this.#buildMergedAnalysis(emptyIndex, input, [], undefined);
     }
 
     // Pure TypeScript / JavaScript repository: delegate directly with zero overhead.

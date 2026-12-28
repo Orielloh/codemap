@@ -1,6 +1,28 @@
 import type { AnalysisContext, SourceRange } from "./project.js";
 
 export {
+  type ArchitectureBlueprint,
+  type BlueprintFunction,
+  type BlueprintLink,
+  type BlueprintLinkStatus,
+  type BlueprintModule,
+  type BlueprintModuleStatus,
+  type BlueprintReconciliation,
+  type BlueprintRole,
+  type BlueprintRule,
+  type BlueprintRuleViolation,
+  type BlueprintTemplateId,
+  blueprintToBuildSequence,
+  createStarterBlueprint,
+  formatBlueprintAgentBrief,
+  parseBlueprint,
+  type ReconciledBlueprintLink,
+  type ReconciledBlueprintModule,
+  reconcileBlueprint,
+  seedBlueprintFromIndex,
+  type UnplannedModuleDrift,
+} from "./blueprint.js";
+export {
   type BuildEdge,
   type BuildLevel,
   type BuildSequence,

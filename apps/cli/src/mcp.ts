@@ -1,24 +1,24 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
-import { TypeScriptProject } from "@codemap/typescript-analysis";
+import { PolyglotProject } from "@codemap/typescript-analysis";
 import { createMcpHandler } from "./mcp-tools.js";
 import { projectPaths, readProject } from "./read-selection.js";
 
 const maxMessageBytes = 256 * 1024;
 const [repository = "codemap", config] = process.argv.slice(2);
-const project = new TypeScriptProject(repository, config);
+const project = new PolyglotProject(repository, config, { allowEmpty: true });
 
 let cached:
   | {
       stamp: string;
-      analysis: ReturnType<TypeScriptProject["analyze"]>;
-      diagnostics?: ReturnType<ReturnType<TypeScriptProject["analyze"]>["diagnostics"]>;
+      analysis: ReturnType<PolyglotProject["analyze"]>;
+      diagnostics?: ReturnType<ReturnType<PolyglotProject["analyze"]>["diagnostics"]>;
     }
   | undefined;
 
 function load() {
-  const paths = projectPaths().sort();
+  const paths = projectPaths(".", true, true).sort();
   const hash = createHash("sha256");
   for (const path of paths) {
     const stat = lstatSync(path);
@@ -38,7 +38,7 @@ function load() {
   };
 }
 
-const handleMessage = createMcpHandler(load);
+const handleMessage = createMcpHandler(load, { rootDir: process.cwd() });
 let pending = "";
 
 process.stdin.setEncoding("utf8");

@@ -5,9 +5,11 @@ import {
   diffArchitectures,
   exportArchitectureMarkdown,
   PolyglotProject,
+  reconcileBlueprint,
   renderArchitectureSvg,
   TypeScriptProject,
 } from "@codemap/typescript-analysis";
+import { readWorkspaceBlueprint } from "./blueprint-io.js";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
 import { projectPaths, readProject, readSelection } from "./read-selection.js";
 
@@ -15,13 +17,15 @@ const usage =
   "Usage: codemap <repository-id> <path.ts|path.tsx> [...]\n" +
   "       codemap --project <repository-id> [tsconfig.json]\n" +
   "       codemap --diagnostics <repository-id> [tsconfig.json]\n" +
-  "       codemap --report <repository-id> [--diff [base-ref]] [--svg] [tsconfig.json]";
+  "       codemap --report <repository-id> [--diff [base-ref]] [--svg] [tsconfig.json]\n" +
+  "       codemap --blueprint [repository-id]";
 
 const mode = process.argv[2];
+const isBlueprint = mode === "--blueprint";
 const isReport = mode === "--report";
 const diagnostics = mode === "--diagnostics";
 const project = mode === "--project" || diagnostics;
-const [repository, ...paths] = process.argv.slice(project || isReport ? 3 : 2);
+const [repository, ...paths] = process.argv.slice(project || isReport || isBlueprint ? 3 : 2);
 
 function projectResult(repository: string, config: string | undefined) {
   const analysis = new TypeScriptProject(repository, config).analyze(readProject());
@@ -102,6 +106,20 @@ try {
   if ((mode === "--help" || repository === "--help") && paths.length === 0) {
     process.stdout.write(
       `${usage}\nPaths are relative to the current directory. Use forward slashes.\n`,
+    );
+  } else if (isBlueprint) {
+    const repoName = repository || "project";
+    const loaded = readWorkspaceBlueprint(process.cwd());
+    if (!loaded.exists || !loaded.blueprint) {
+      throw new AnalysisInputError("No codemap.blueprint.json found in the current directory.");
+    }
+    const allPaths = projectPaths(".", true, true);
+    const files = readProject(allPaths);
+    const analysis = new PolyglotProject(repoName, undefined, { allowEmpty: true }).analyze(files);
+    const reconciliation = reconcileBlueprint(loaded.blueprint, analysis.index);
+    if (reconciliation.violations.length > 0) process.exitCode = 2;
+    process.stdout.write(
+      `${JSON.stringify({ blueprint: loaded.blueprint, reconciliation }, null, 2)}\n`,
     );
   } else if (isReport) {
     if (!repository) throw new AnalysisInputError(usage);

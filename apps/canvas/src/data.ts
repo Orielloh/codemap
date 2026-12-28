@@ -1,6 +1,9 @@
 import type {
+  ArchitectureBlueprint,
   ArchitectureDiff,
   ArchitectureIntent,
+  BlueprintReconciliation,
+  BlueprintTemplateId,
   DetectedFramework,
   FeatureEvolution,
   FeatureMap,
@@ -648,5 +651,69 @@ export async function openWorkspace(target: string, signal: AbortSignal): Promis
   if (!response.ok) throw new Error(await response.text());
   const value: unknown = await response.json();
   if (!validWorkspaceState(value)) throw new Error("Invalid workspace response.");
+  return value;
+}
+
+export async function createBlueprintWorkspace(
+  target: string,
+  title: string | undefined,
+  template: BlueprintTemplateId,
+  signal: AbortSignal,
+): Promise<WorkspaceState> {
+  const response = await fetch("/workspaces/new-blueprint", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CodeMap": "canvas",
+    },
+    body: JSON.stringify({ target, ...(title ? { title } : {}), template }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  const value: unknown = await response.json();
+  if (!validWorkspaceState(value)) throw new Error("Invalid greenfield workspace response.");
+  return value;
+}
+
+export interface BlueprintPayload {
+  readonly exists: boolean;
+  readonly file: string;
+  readonly stamp: string;
+  readonly blueprint: ArchitectureBlueprint | null;
+  readonly reconciliation: BlueprintReconciliation | null;
+}
+
+function validBlueprintPayload(value: unknown): value is BlueprintPayload {
+  return (
+    record(value) &&
+    typeof value["exists"] === "boolean" &&
+    typeof value["file"] === "string" &&
+    typeof value["stamp"] === "string"
+  );
+}
+
+export async function blueprintQuery(signal: AbortSignal): Promise<BlueprintPayload> {
+  const response = await request("blueprint", {}, signal);
+  const value: unknown = await response.json();
+  if (!validBlueprintPayload(value)) throw new Error("Invalid blueprint response.");
+  return value;
+}
+
+export async function saveBlueprint(
+  blueprint: ArchitectureBlueprint,
+  signal: AbortSignal,
+): Promise<BlueprintPayload> {
+  const response = await fetch("/blueprint", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CodeMap": "canvas",
+    },
+    body: JSON.stringify({ blueprint }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+  });
+  if (!response.ok) throw new Error(await response.text());
+  const value: unknown = await response.json();
+  if (!validBlueprintPayload(value)) throw new Error("Invalid saved blueprint response.");
   return value;
 }

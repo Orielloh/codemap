@@ -1,4 +1,5 @@
 import {
+  type BlueprintTemplateId,
   discoverPlatformFeatures,
   exportArchitectureMarkdown,
   exportFeatureMarkdown,
@@ -6,6 +7,7 @@ import {
 } from "@codemap/air";
 import { buildPanel } from "./build-view.js";
 import {
+  createBlueprintWorkspace,
   type FileLogicData,
   fileLogic,
   functions,
@@ -1027,10 +1029,63 @@ async function switchToTarget(target: string) {
   }
 }
 
+const bpNewTarget = get("bp-new-target");
+const bpNewTemplate = get("bp-new-template");
+const bpNewCreate = get("bp-new-create");
+
+async function startNewBlueprintWorkspace() {
+  if (!(bpNewTarget instanceof HTMLInputElement)) return;
+  const target = bpNewTarget.value.trim();
+  if (!target) {
+    repoStatus.textContent = "Enter a local folder path for the new blank architecture.";
+    bpNewTarget.focus();
+    return;
+  }
+  const tplRaw = bpNewTemplate instanceof HTMLSelectElement ? bpNewTemplate.value : "blank";
+  const template: BlueprintTemplateId =
+    tplRaw === "fullstack" || tplRaw === "cli-engine" ? tplRaw : "blank";
+  switchReq?.abort();
+  const controller = new AbortController();
+  switchReq = controller;
+  bpNewCreate.setAttribute("disabled", "true");
+  repoStatus.textContent = "Creating greenfield blueprint workspace…";
+  try {
+    const next = await createBlueprintWorkspace(target, undefined, template, controller.signal);
+    if (controller.signal.aborted) return;
+    workspaceState = next;
+    renderRecentRepos(next);
+    renderStackPills(next);
+    if (repoModal instanceof HTMLDialogElement) repoModal.close();
+    depth = { level: "world" };
+    worldExpanded = false;
+    page = 0;
+    graph = undefined;
+    await update(true);
+    if (graph) build.open(graph, "blueprint");
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    repoStatus.textContent =
+      error instanceof Error ? error.message : "Could not create blueprint workspace.";
+  } finally {
+    bpNewCreate.removeAttribute("disabled");
+  }
+}
+
+bpNewCreate.onclick = () => void startNewBlueprintWorkspace();
+if (bpNewTarget instanceof HTMLInputElement) {
+  bpNewTarget.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void startNewBlueprintWorkspace();
+    }
+  };
+}
+
 get("repository").onclick = () => {
   if (!(repoModal instanceof HTMLDialogElement)) return;
   repoStatus.textContent = workspaceState ? `Current: ${workspaceState.active.displayTarget}` : "";
   if (repoTarget instanceof HTMLInputElement) repoTarget.value = "";
+  if (bpNewTarget instanceof HTMLInputElement) bpNewTarget.value = "";
   if (workspaceState) renderRecentRepos(workspaceState);
   repoModal.showModal();
   if (repoTarget instanceof HTMLInputElement) repoTarget.focus();
@@ -1297,6 +1352,7 @@ async function update(force = false) {
     if (index) {
       const initial = !graph;
       const wasBuild = build.active();
+      const wasBuildTab = build.activeTab();
       const wasRefactor = refactor.active();
       const wasGuide = guide.active();
       const wasChanges = changes.active();
@@ -1362,7 +1418,9 @@ async function update(force = false) {
       if (palette instanceof HTMLDialogElement && palette.open) search();
       render(initial);
       if (wasBuild) {
-        build.open(graph);
+        build.open(graph, wasBuildTab);
+      } else if (index.modules.length === 0) {
+        build.open(graph, "blueprint");
       } else if (wasRefactor) {
         refactor.open(graph);
       } else if (wasGuide) {
@@ -1389,10 +1447,13 @@ async function update(force = false) {
         }
       }
     }
-    message.hidden = !!graph?.files.size;
+    message.hidden = !!graph?.files.size || build.active();
     message.textContent = "No indexed modules.";
     status.textContent = "Live";
     status.className = "live";
+    if (graph && build.active() && build.activeTab() === "blueprint") {
+      build.pollBlueprint(graph);
+    }
   } catch (error) {
     status.textContent = graph ? "Stale" : "Unavailable";
     status.className = "stale";

@@ -7,6 +7,7 @@ import {
   analyzePythonProject,
   analyzeRustProject,
   answerMapQuestion,
+  blueprintToBuildSequence,
   buildAreaFileOrder,
   buildFeatureBuildOrder,
   buildFeatureEvolution,
@@ -19,6 +20,7 @@ import {
   buildRustFileLogic,
   buildSystemOrder,
   createSnapshot,
+  createStarterBlueprint,
   type DependencyDeclaration,
   detectFrameworks,
   diffArchitectures,
@@ -32,13 +34,17 @@ import {
   extractGoManifestDeps,
   extractPythonManifestDeps,
   extractRustManifestDeps,
+  formatBlueprintAgentBrief,
   formatCodemapPolicyJson,
   formatRefactorBrief,
   type LogicNode,
   type ProjectIndex,
+  parseBlueprint,
   recommendMoveTargets,
+  reconcileBlueprint,
   renderArchitectureSvg,
   type Step,
+  seedBlueprintFromIndex,
   simulateFolderRefactor,
   suggestStarterGuardrails,
 } from "@codemap/air";
@@ -1521,4 +1527,132 @@ test("3-level build order and evaluateChallengePick sequence areas, files, and f
     fnOrder.steps.map((s) => s.name),
     ["helper()", "run()"],
   );
+});
+
+test("blueprint schema validation, build ordering, live reconciliation, drift, and agent brief", () => {
+  const starter = createStarterBlueprint("Ledger", "cli-engine");
+  const parsed = parseBlueprint(starter);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+
+  // Reject unsafe path & dangling link
+  assert.equal(
+    parseBlueprint({
+      ...starter,
+      modules: [{ ...starter.modules[0], path: "../escape.ts" }],
+    }).ok,
+    false,
+  );
+  assert.equal(
+    parseBlueprint({
+      ...starter,
+      links: [{ from: "core-model", to: "nonexistent" }],
+    }).ok,
+    false,
+  );
+
+  // Build sequence puts foundation first, CLI last
+  const seq = blueprintToBuildSequence(parsed.blueprint);
+  assert.deepEqual(
+    seq.steps.map((s) => s.id),
+    ["core-model", "engine-runner", "cli-entry"],
+  );
+
+  // Empty greenfield repo -> 0% implemented, core-model recommended next
+  const emptyIndex: ProjectIndex = {
+    repository: "ledger",
+    revision: "rev-0",
+    analyzer: "codemap-greenfield",
+    schemaVersion: 2,
+    scope: "polyglot-project",
+    evidence: "static",
+    config: "blueprint",
+    modules: [],
+  };
+  const emptyRec = reconcileBlueprint(parsed.blueprint, emptyIndex);
+  assert.equal(emptyRec.completionPercent, 0);
+  assert.equal(emptyRec.plannedCount, 3);
+  assert.equal(emptyRec.nextRecommendedId, "core-model");
+
+  // Partial progress + unplanned drift + boundary violation
+  const midIndex: ProjectIndex = {
+    ...emptyIndex,
+    revision: "rev-1",
+    modules: [
+      {
+        id: "module:ledger/src/core/model.ts",
+        path: "src/core/model.ts",
+        config: "tsconfig.json",
+        length: 90,
+        symbols: [
+          { id: "module:ledger/src/core/model.ts#Model", name: "Model", declarations: [] },
+          {
+            id: "module:ledger/src/core/model.ts#parseModel",
+            name: "parseModel",
+            declarations: [],
+          },
+        ],
+        exports: [
+          { name: "Model", target: "module:ledger/src/core/model.ts#Model" },
+          { name: "parseModel", target: "module:ledger/src/core/model.ts#parseModel" },
+        ],
+        references: [],
+        dependencies: [
+          // Violates guardrail: src/core ↛ src/cli!
+          {
+            id: "bad-dep",
+            kind: "import",
+            typeOnly: false,
+            specifier: "../cli/main.js",
+            target: "module:ledger/src/cli/main.ts",
+            range: { start: 0, end: 20 },
+            bindings: [],
+          },
+        ],
+      },
+      {
+        id: "module:ledger/src/cli/main.ts",
+        path: "src/cli/main.ts",
+        config: "tsconfig.json",
+        length: 50,
+        symbols: [{ id: "module:ledger/src/cli/main.ts#other", name: "other", declarations: [] }],
+        exports: [],
+        references: [],
+        dependencies: [],
+      },
+      {
+        id: "module:ledger/src/scratch/extra.ts",
+        path: "src/scratch/extra.ts",
+        config: "tsconfig.json",
+        length: 20,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [],
+      },
+    ],
+  };
+
+  const midRec = reconcileBlueprint(parsed.blueprint, midIndex);
+  assert.equal(midRec.implementedCount, 1);
+  assert.equal(midRec.partialCount, 1);
+  assert.equal(midRec.plannedCount, 1);
+  assert.equal(midRec.unplannedCount, 1);
+  assert.equal(midRec.unplanned[0]?.path, "src/scratch/extra.ts");
+  assert.equal(midRec.violations.length, 1);
+  assert.equal(midRec.nextRecommendedId, "engine-runner");
+  assert.equal(
+    midRec.links.find((l) => l.link.from === "core-model" && l.link.to === "cli-entry")?.status,
+    "missing",
+  );
+
+  // Brief & seed from index
+  const brief = formatBlueprintAgentBrief(parsed.blueprint, midRec);
+  assert.match(brief, /Architecture Blueprint — Ledger/);
+  assert.match(brief, /src\/core\/model\.ts/);
+  assert.match(brief, /\*\*Forbid\*\* `src\/core` ↛ `src\/cli`/);
+
+  const intent = analyzeArchitectureIntent(midIndex);
+  const seeded = seedBlueprintFromIndex(midIndex, intent);
+  assert.equal(seeded.modules.length, 3);
 });

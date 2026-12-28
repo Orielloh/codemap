@@ -2871,6 +2871,317 @@
     overflow: hidden;
   }
 
+  /* Greenfield Blueprint Studio */
+  .repo-greenfield {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .repo-greenfield-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #182a47;
+  }
+  .repo-greenfield-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 6px;
+  }
+  .repo-greenfield-row input,
+  .repo-greenfield-row select {
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid #cbd5e4;
+    border-radius: 7px;
+    background: white;
+    font-size: 12.5px;
+    color: #182a47;
+  }
+  .repo-greenfield-row button {
+    height: 36px;
+    padding: 0 13px;
+    border-radius: 7px;
+    background: var(--blue);
+    color: white;
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .bp-empty-canvas {
+    position: absolute;
+    left: 0;
+    top: 40px;
+    width: 520px;
+    padding: 28px 30px;
+    border: 1.5px dashed #b9cae6;
+    border-radius: 14px;
+    background: #f9fbff;
+    text-align: center;
+  }
+  .bp-empty-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #1a2d4d;
+    margin-bottom: 6px;
+  }
+  .bp-empty-sub,
+  .bp-empty-hint {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.48;
+    color: #546681;
+  }
+  .bp-empty-hint {
+    position: absolute;
+    padding: 18px 20px;
+    border: 1.5px dashed #b9cae6;
+    border-radius: 12px;
+    background: #f8fbff;
+    text-align: center;
+  }
+  .bp-template-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .bp-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .bp-title {
+    font-size: 13.5px;
+    color: #152642;
+  }
+  .bp-file-tag {
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: #edf2f8;
+    color: #4f6382;
+    font: 600 10px var(--mono);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .bp-mod-path-title {
+    margin: 2px 0 0;
+    font: 700 13px var(--mono);
+    color: #152642;
+    text-transform: none;
+    overflow-wrap: anywhere;
+  }
+  .bp-fill {
+    background: linear-gradient(90deg, #10b981, #059669);
+  }
+  .bp-metrics-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .bp-metric {
+    padding: 2px 7px;
+    border-radius: 99px;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .bp-metric.planned {
+    background: #eaf1ff;
+    color: #1c4cc6;
+  }
+  .bp-metric.partial {
+    background: #fef3c7;
+    color: #92400e;
+  }
+  .bp-metric.drift {
+    background: #f1f5f9;
+    color: #475569;
+  }
+  .bp-metric.violation {
+    background: #fee2e2;
+    color: #b91c1c;
+  }
+  .bp-save-note {
+    font-size: 11px;
+    font-weight: 600;
+    color: #087350;
+  }
+  .bp-top-actions,
+  .bp-mod-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .bp-fn-chip {
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: #eef3fb;
+    color: #3d5171;
+    font: 500 11px var(--mono);
+  }
+  .bp-fn-chip.done {
+    background: #e4f7ef;
+    color: #087350;
+  }
+  .bp-danger-btn {
+    padding: 5px 10px;
+    border: 1px solid #f4c4c4;
+    border-radius: 7px;
+    background: #fff6f6;
+    color: #b91c1c;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .bp-danger-btn:hover {
+    background: #fee2e2;
+  }
+  .bp-section {
+    border: 1px solid #d7e1f0;
+    border-radius: 10px;
+    background: #fafcff;
+    padding: 8px 10px;
+  }
+  .bp-section-head {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 700;
+    color: #263a5a;
+    list-style: none;
+  }
+  .bp-form {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .bp-form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .bp-input {
+    width: 100%;
+    height: 33px;
+    padding: 0 9px;
+    border: 1px solid #cbd5e4;
+    border-radius: 7px;
+    background: white;
+    font-size: 12px;
+    color: #182a47;
+  }
+  .bp-mini-list {
+    margin-top: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .bp-mini-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 7px;
+    border-radius: 6px;
+    background: white;
+    border: 1px solid #e2eaf6;
+  }
+  .bp-mini-text {
+    font: 500 11px var(--mono);
+    color: #2f4263;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bp-mini-del {
+    padding: 0 6px;
+    border-radius: 4px;
+    color: #8c2d2d;
+    font-weight: 700;
+  }
+  .bp-mini-del:hover {
+    background: #fee2e2;
+  }
+  .bp-node.planned {
+    background: #f7faff;
+    border: 1.5px dashed #8daae0;
+    box-shadow: 0 3px 10px #1e3a8a0a;
+  }
+  .bp-node.partial {
+    background: #fffdf5;
+    border: 1.5px solid #e5a93c;
+    box-shadow: 0 4px 12px #d9770614;
+  }
+  .bp-node.implemented {
+    background: #f5fdf9;
+    border: 1.5px solid #34b37e;
+    box-shadow: 0 4px 12px #05966914;
+  }
+  .bp-node.next-up {
+    border-style: solid;
+    border-color: var(--blue);
+    box-shadow:
+      0 0 0 4px #245de424,
+      0 8px 18px #1e3a8a1a;
+  }
+  .bp-node-path {
+    font: 500 10.5px var(--mono);
+    color: #6b7d99;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bp-status-pill {
+    padding: 1px 6px;
+    border-radius: 99px;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .bp-status-pill.planned {
+    background: #e7f0ff;
+    color: #1749c4;
+  }
+  .bp-status-pill.planned.next {
+    background: var(--blue);
+    color: white;
+  }
+  .bp-status-pill.partial {
+    background: #fef3c7;
+    color: #92400e;
+  }
+  .bp-status-pill.implemented {
+    background: #dcfce7;
+    color: #066f4b;
+  }
+  .bp-edge .bpline {
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+  .bp-edge.planned .bpline {
+    stroke: #7a9cd9;
+    stroke-dasharray: 6 4;
+  }
+  .bp-edge.planned .bparrow {
+    fill: #7a9cd9;
+  }
+  .bp-edge.implemented .bpline {
+    stroke: #10b981;
+    stroke-width: 2.4;
+  }
+  .bp-edge.implemented .bparrow {
+    fill: #10b981;
+  }
+  .bp-edge.missing .bpline {
+    stroke: #d97706;
+    stroke-dasharray: 4 3;
+    stroke-width: 2.2;
+  }
+  .bp-edge.missing .bparrow {
+    fill: #d97706;
+  }
+
   /* Visual PR & Agent Diff Mode */
   body:has(#diff-panel:not([hidden])) :is(#explorer, #show, .tabs, #world-expand) {
     display: none;

@@ -1,6 +1,8 @@
 import {
+  type ArchitectureBlueprint,
   type BuildSequence,
   type BuildStep,
+  blueprintToBuildSequence,
   buildAreaFileOrder,
   buildFeatureBuildOrder,
   buildFunctionOrder,
@@ -10,6 +12,7 @@ import {
   evaluateChallengePick,
   type PlatformFeature,
 } from "@codemap/air";
+import { blueprintStudio } from "./blueprint-view.js";
 import { type FileLogicData, fileLogic } from "./data.js";
 import type { DeepBounds } from "./deep-views.js";
 import { button, el, get, svg } from "./dom.js";
@@ -28,6 +31,7 @@ type BuildScope =
   | { readonly kind: "system" }
   | { readonly kind: "area"; readonly groupKey: string; readonly label: string }
   | { readonly kind: "feature"; readonly moduleId: string; readonly title: string }
+  | { readonly kind: "blueprint"; readonly blueprint: ArchitectureBlueprint }
   | {
       readonly kind: "file";
       readonly fileId: string;
@@ -71,36 +75,39 @@ export function buildPanel(actions: BuildPanelActions) {
     return new Set(builtOrder);
   }
 
+  const studio = blueprintStudio({
+    body,
+    renderCustom: actions.renderCustom,
+    fit: actions.fit,
+    inspectCode: actions.inspectCode,
+    onStepBlueprint(bp) {
+      activeTab = "reconstruct";
+      reconstructTabBtn.setAttribute("aria-pressed", "true");
+      blueprintTabBtn.setAttribute("aria-pressed", "false");
+      studio.deactivate();
+      loadScope({ kind: "blueprint", blueprint: bp });
+    },
+  });
+
   function setTab(next: "reconstruct" | "blueprint") {
     activeTab = next;
     reconstructTabBtn.setAttribute("aria-pressed", String(next === "reconstruct"));
     blueprintTabBtn.setAttribute("aria-pressed", String(next === "blueprint"));
     stopPlay();
     if (next === "reconstruct") {
-      renderAll(false);
-    } else {
-      renderBlueprintComingSoon();
+      studio.deactivate();
+      if (!sequence && currentModel) {
+        loadScope({ kind: "system" });
+      } else {
+        renderAll(true);
+      }
+    } else if (currentModel) {
+      studio.activate(currentModel);
     }
   }
 
   reconstructTabBtn.onclick = () => setTab("reconstruct");
   blueprintTabBtn.onclick = () => setTab("blueprint");
-
-  function renderBlueprintComingSoon() {
-    body.replaceChildren();
-    const card = el("div", "build-card");
-    card.append(
-      el("span", "build-pill", "Slice 2 · Next up"),
-      el("h3", "build-card-title", "Greenfield Blueprint Studio"),
-      el(
-        "p",
-        "build-why",
-        "Design a brand-new architecture from zero with your AI agent via codemap.blueprint.json and live MCP tools, then track Planned vs. Implemented as real code is written.",
-      ),
-      button("Back to Reconstruct", () => setTab("reconstruct"), "guide-action-btn primary"),
-    );
-    body.append(card);
-  }
 
   function drawCanvas(refit: boolean) {
     if (!sequence || !openState) return;
@@ -411,7 +418,13 @@ export function buildPanel(actions: BuildPanelActions) {
         scope.kind === "system" ? "build-crumb active" : "build-crumb",
       ),
     );
-    if (scope.kind === "area") {
+    if (scope.kind === "blueprint") {
+      crumbs.replaceChildren(
+        button("Blueprint", () => setTab("blueprint"), "build-crumb"),
+        el("span", "crumb-sep", "›"),
+        el("span", "build-crumb active", scope.blueprint.title),
+      );
+    } else if (scope.kind === "area") {
       crumbs.append(el("span", "crumb-sep", "›"), el("span", "build-crumb active", scope.label));
     } else if (scope.kind === "feature") {
       crumbs.append(el("span", "crumb-sep", "›"), el("span", "build-crumb active", scope.title));
@@ -683,8 +696,29 @@ export function buildPanel(actions: BuildPanelActions) {
     challengeAttempts = 0;
     challengeCorrect = 0;
 
+    if (nextScope.kind === "blueprint") {
+      sequence = blueprintToBuildSequence(nextScope.blueprint);
+      if (!challengeMode && sequence.steps[0]) {
+        builtOrder = [sequence.steps[0].id];
+        selectedId = sequence.steps[0].id;
+      }
+      renderAll(true);
+      return;
+    }
+
     if (nextScope.kind === "system") {
       sequence = buildSystemOrder(currentModel.index, currentModel.intent);
+      if (!sequence.steps.length) {
+        body.replaceChildren(
+          el(
+            "div",
+            "build-card",
+            "No indexed source files in this folder yet. Switch to the Blueprint tab to design your architecture from scratch.",
+          ),
+          button("Open Blueprint Studio →", () => setTab("blueprint"), "guide-action-btn primary"),
+        );
+        return;
+      }
       // Start at Step 1 in Watch mode so the first foundation is immediately clear (or Step 0 in Challenge mode!).
       if (!challengeMode && sequence.steps[0]) {
         builtOrder = [sequence.steps[0].id];
@@ -769,18 +803,25 @@ export function buildPanel(actions: BuildPanelActions) {
       });
   }
 
-  function open(model: Graph) {
+  function open(model: Graph, initialTab?: "reconstruct" | "blueprint") {
     currentModel = model;
     openState = true;
     panel.hidden = false;
     toggle.setAttribute("aria-pressed", "true");
     features = discoverPlatformFeatures(model.index, model.intent);
-    activeTab = "reconstruct";
-    reconstructTabBtn.setAttribute("aria-pressed", "true");
-    blueprintTabBtn.setAttribute("aria-pressed", "false");
-    loadScope({ kind: "system" });
+    const desiredTab: "reconstruct" | "blueprint" =
+      initialTab ?? (model.index.modules.length === 0 ? "blueprint" : "reconstruct");
+    activeTab = desiredTab;
+    reconstructTabBtn.setAttribute("aria-pressed", String(desiredTab === "reconstruct"));
+    blueprintTabBtn.setAttribute("aria-pressed", String(desiredTab === "blueprint"));
+    if (desiredTab === "blueprint") {
+      studio.activate(model);
+    } else {
+      studio.deactivate();
+      loadScope({ kind: "system" });
+    }
     window.requestAnimationFrame(() => {
-      if (openState && activeTab === "reconstruct") actions.fit();
+      if (openState) actions.fit();
     });
   }
 
@@ -788,6 +829,7 @@ export function buildPanel(actions: BuildPanelActions) {
     if (!openState) return;
     stopPlay();
     req?.abort();
+    studio.deactivate();
     openState = false;
     panel.hidden = true;
     toggle.setAttribute("aria-pressed", "false");
@@ -800,5 +842,9 @@ export function buildPanel(actions: BuildPanelActions) {
     open,
     close,
     active: () => openState,
+    activeTab: () => activeTab,
+    pollBlueprint(model: Graph) {
+      if (openState && activeTab === "blueprint") studio.poll(model);
+    },
   };
 }

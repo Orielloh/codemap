@@ -4,9 +4,16 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { join } from "node:path";
 import {
   AnalysisInputError,
+  type BlueprintTemplateId,
   diffArchitectures,
   PolyglotProject,
+  reconcileBlueprint,
 } from "@codemap/typescript-analysis";
+import {
+  ensureBlueprintDirectory,
+  readWorkspaceBlueprint,
+  writeWorkspaceBlueprint,
+} from "./blueprint-io.js";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
 import { projectPaths } from "./read-selection.js";
 import {
@@ -19,7 +26,15 @@ import {
   workspaceIncludesJs,
 } from "./workspaces.js";
 
-const [targetArg, configArg] = process.argv.slice(2);
+const rawArgs = process.argv.slice(2);
+let targetArg = rawArgs[0];
+let configArg = rawArgs[1];
+if (rawArgs[0] === "--blueprint") {
+  const dir = rawArgs[1] ?? ".";
+  ensureBlueprintDirectory(dir);
+  targetArg = dir;
+  configArg = undefined;
+}
 let activeWorkspace: WorkspaceEntry = resolveInitialWorkspace(targetArg, configArg);
 let recentWorkspaces: WorkspaceEntry[] = [
   activeWorkspace,
@@ -27,7 +42,9 @@ let recentWorkspaces: WorkspaceEntry[] = [
     (w) => w.rootDir.toLowerCase() !== activeWorkspace.rootDir.toLowerCase(),
   ),
 ].slice(0, 10);
-let project = new PolyglotProject(activeWorkspace.name, activeWorkspace.config);
+let project = new PolyglotProject(activeWorkspace.name, activeWorkspace.config, {
+  allowEmpty: true,
+});
 const assets = new URL("../../canvas/", import.meta.url);
 const air = new URL("../../../packages/air/dist/", import.meta.url);
 const imports = JSON.stringify({ imports: { "@codemap/air": "/air/index.js" } });
@@ -64,7 +81,7 @@ function refresh(force: boolean) {
     return current;
   }
   const { files, config } = readWorkspaceProject(activeWorkspace);
-  project = new PolyglotProject(activeWorkspace.name, config);
+  project = new PolyglotProject(activeWorkspace.name, config, { allowEmpty: true });
   const analysis = project.analyze(files);
   const { index } = analysis;
   const sources = new Map<string, string>();
@@ -125,12 +142,16 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     res.end(body);
   }
   const address = server.address();
-  const isPostWorkspace = req.method === "POST" && req.url === "/workspaces/open";
+  const isAllowedPost =
+    req.method === "POST" &&
+    (req.url === "/workspaces/open" ||
+      req.url === "/workspaces/new-blueprint" ||
+      req.url === "/blueprint");
   if (
     !address ||
     typeof address === "string" ||
     req.headers.host !== `${host}:${address.port}` ||
-    (req.method !== "GET" && !isPostWorkspace)
+    (req.method !== "GET" && !isAllowedPost)
   ) {
     return send(403, "Forbidden");
   }
@@ -208,6 +229,88 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse) {
           active: activeWorkspace,
           recent: recentWorkspaces,
           frameworks: refreshed.analysis.frameworks,
+        }),
+        "application/json",
+      );
+    }
+    if (path === "/workspaces/new-blueprint" && req.method === "POST") {
+      const payload = await readJsonBody(req, 16 * 1024);
+      if (
+        !payload ||
+        typeof payload !== "object" ||
+        Array.isArray(payload) ||
+        typeof (payload as Record<string, unknown>)["target"] !== "string"
+      ) {
+        return send(400, "Expected { target: string, title?: string, template?: string }.");
+      }
+      const rec = payload as Record<string, unknown>;
+      const templateRaw = rec["template"];
+      const template: BlueprintTemplateId =
+        templateRaw === "fullstack" || templateRaw === "cli-engine" ? templateRaw : "blank";
+      const title = typeof rec["title"] === "string" ? rec["title"] : undefined;
+      const ensured = ensureBlueprintDirectory(String(rec["target"]), title, template);
+      const nextWs = resolveWorkspaceTarget(ensured.rootDir);
+      const prevWs = activeWorkspace;
+      const prevCurrent = current;
+      let refreshed: NonNullable<typeof current>;
+      try {
+        activeWorkspace = nextWs;
+        current = undefined;
+        refreshed = refresh(true);
+        saveRecentWorkspace(prevWs);
+        recentWorkspaces = saveRecentWorkspace(nextWs);
+      } catch (err) {
+        activeWorkspace = prevWs;
+        current = prevCurrent;
+        throw err;
+      }
+      return send(
+        200,
+        JSON.stringify({
+          active: activeWorkspace,
+          recent: recentWorkspaces,
+          frameworks: refreshed.analysis.frameworks,
+          blueprint: ensured.blueprint,
+        }),
+        "application/json",
+      );
+    }
+    if (path === "/blueprint" && req.method === "GET") {
+      const snapshot = current ?? refresh(false);
+      const loaded = readWorkspaceBlueprint(activeWorkspace.rootDir);
+      const reconciliation = loaded.blueprint
+        ? reconcileBlueprint(loaded.blueprint, snapshot.analysis.index)
+        : null;
+      return send(
+        200,
+        JSON.stringify({
+          exists: loaded.exists,
+          file: loaded.path,
+          stamp: loaded.stamp,
+          blueprint: loaded.blueprint,
+          reconciliation,
+        }),
+        "application/json",
+      );
+    }
+    if (path === "/blueprint" && req.method === "POST") {
+      const payload = await readJsonBody(req, 256 * 1024);
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        return send(400, "Expected a JSON object containing a blueprint.");
+      }
+      const rec = payload as Record<string, unknown>;
+      const candidate = "blueprint" in rec ? rec["blueprint"] : payload;
+      const written = writeWorkspaceBlueprint(activeWorkspace.rootDir, candidate);
+      const snapshot = current ?? refresh(false);
+      const reconciliation = reconcileBlueprint(written.blueprint, snapshot.analysis.index);
+      return send(
+        200,
+        JSON.stringify({
+          exists: true,
+          file: "codemap.blueprint.json",
+          stamp: written.stamp,
+          blueprint: written.blueprint,
+          reconciliation,
         }),
         "application/json",
       );

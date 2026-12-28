@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
@@ -185,6 +185,9 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
         "codemap_feature_map",
         "codemap_diff",
         "codemap_plan_move",
+        "codemap_blueprint_read",
+        "codemap_blueprint_upsert",
+        "codemap_blueprint_verify",
       ],
     );
 
@@ -283,6 +286,114 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
       | { code: number }
       | undefined;
     assert.equal(parseError?.code, -32700);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("MCP blueprint tools support greenfield co-design from empty folder to verified implementation", async () => {
+  const root = mkdtempSync(join(tmpdir(), "codemap-greenfield-"));
+  try {
+    // Session 1: brand-new empty folder (0 code files, no tsconfig!)
+    const first = await runMcpSession(
+      root,
+      [
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "codemap_blueprint_read", arguments: {} },
+        },
+        {
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: {
+            name: "codemap_blueprint_upsert",
+            arguments: {
+              title: "Greenfield App",
+              template: "cli-engine",
+            },
+          },
+        },
+        {
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "codemap_blueprint_verify", arguments: {} },
+        },
+      ],
+      ["greenfield"],
+    );
+    assert.equal(first.code, 0, first.stderr);
+    const byId1 = new Map(first.responses.map((r) => [r["id"], r]));
+    function structuredFrom<T>(map: Map<unknown, Record<string, unknown>>, id: number): T {
+      const resp = map.get(id);
+      assert.ok(resp && typeof resp["result"] === "object" && resp["result"] !== null);
+      const result = resp["result"] as Record<string, unknown>;
+      assert.ok(
+        typeof result["structuredContent"] === "object" && result["structuredContent"] !== null,
+      );
+      return result["structuredContent"] as T;
+    }
+
+    const readRes = structuredFrom<{ exists: boolean }>(byId1, 1);
+    assert.equal(readRes.exists, false);
+
+    const upsertRes = structuredFrom<{ saved: boolean; blueprint: { modules: unknown[] } }>(
+      byId1,
+      2,
+    );
+    assert.equal(upsertRes.saved, true);
+    assert.equal(upsertRes.blueprint.modules.length, 3);
+
+    const verify0 = structuredFrom<{
+      passed: boolean;
+      completionPercent: number;
+      nextRecommendedStep: { id: string } | null;
+    }>(byId1, 3);
+    assert.equal(verify0.passed, false);
+    assert.equal(verify0.completionPercent, 0);
+    assert.equal(verify0.nextRecommendedStep?.id, "core-model");
+
+    // Now write the foundation file (src/core/model.ts) + minimal tsconfig.json
+    mkdirSync(join(root, "src", "core"), { recursive: true });
+    writeFileSync(
+      join(root, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: { target: "ES2023", module: "NodeNext", moduleResolution: "NodeNext" },
+        include: ["src/**/*.ts"],
+      }),
+    );
+    writeFileSync(
+      join(root, "src", "core", "model.ts"),
+      `export interface Model { id: string }\nexport function parseModel(id: string): Model { return { id }; }\n`,
+    );
+
+    // Session 2: verify blueprint reconciliation flips core-model -> implemented and recommends engine-runner!
+    const second = await runMcpSession(
+      root,
+      [
+        {
+          jsonrpc: "2.0",
+          id: 4,
+          method: "tools/call",
+          params: { name: "codemap_blueprint_verify", arguments: {} },
+        },
+      ],
+      ["greenfield"],
+    );
+    assert.equal(second.code, 0, second.stderr);
+    const byId2 = new Map(second.responses.map((r) => [r["id"], r]));
+    const verify1 = structuredFrom<{
+      completionPercent: number;
+      nextRecommendedStep: { id: string } | null;
+      reconciliation: { implementedCount: number; plannedCount: number };
+    }>(byId2, 4);
+    assert.equal(verify1.reconciliation.implementedCount, 1);
+    assert.equal(verify1.reconciliation.plannedCount, 2);
+    assert.equal(verify1.completionPercent, 33);
+    assert.equal(verify1.nextRecommendedStep?.id, "engine-runner");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
