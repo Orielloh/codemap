@@ -1,19 +1,37 @@
 :root {
-  --bg: var(--color-background-primary, #f4f3ee);
-  --surface: var(--color-background-secondary, #ffffff);
-  --surface-alt: var(--color-background-tertiary, #eceae2);
-  --ink: var(--color-text-primary, #0b0d12);
-  --ink-2: var(--color-text-secondary, #3a4150);
-  --ink-3: var(--color-text-tertiary, #647084);
-  --line: var(--color-border-primary, #d2cfc4);
-  --line-strong: var(--ink);
+  color-scheme: light;
+  --bg: #f4f3ee;
+  --surface: #ffffff;
+  --surface-alt: #eceae2;
+  --ink: #0b0d12;
+  --ink-2: #3a4150;
+  --ink-3: #647084;
+  --line: #d2cfc4;
+  --line-strong: #0b0d12;
   --accent: #1b4dff;
   --emerald: #0a7f53;
   --amber: #c96a00;
   --violet: #6d28d9;
   --crimson: #c81e1e;
-  --sans: var(--font-sans, "Space Grotesk", system-ui, -apple-system, sans-serif);
+  --sans: "Space Grotesk", system-ui, -apple-system, sans-serif;
   --mono: ui-monospace, "IBM Plex Mono", "Cascadia Mono", SFMono-Regular, monospace;
+}
+
+:root[data-atlas-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111318;
+  --surface: #181c24;
+  --surface-alt: #202632;
+  --ink: #f3f5f8;
+  --ink-2: #c2cad8;
+  --ink-3: #8c96a9;
+  --line: #2d3443;
+  --line-strong: #e4e8f0;
+  --accent: #4d7cff;
+  --emerald: #10b981;
+  --amber: #f59e0b;
+  --violet: #a78bfa;
+  --crimson: #f87171;
 }
 
 *,

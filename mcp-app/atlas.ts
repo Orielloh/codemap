@@ -1,4 +1,4 @@
-import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps";
+import { App } from "@modelcontextprotocol/ext-apps";
 
 type AtlasMode = "system" | "feature" | "logic" | "tour";
 type Orientation = "horizontal" | "vertical";
@@ -169,6 +169,7 @@ function toFileUri(rootDir: string, relPath: string): string {
 // State
 let mode: AtlasMode = "system";
 let orientation: Orientation = "horizontal";
+let darkSurface = false;
 let plainEnglish = true;
 let snapshot: AppSnapshot | undefined;
 let expandedArea: string | undefined;
@@ -419,7 +420,16 @@ function renderTopbar() {
   const fitBtn = el("button", "ctrl-btn", "Fit");
   fitBtn.type = "button";
   fitBtn.onclick = () => fitWorld(true);
-  ctrls.append(orientBtn, fitBtn);
+  const themeBtn = el("button", "ctrl-btn", darkSurface ? "☀ Light" : "☾ Dark");
+  themeBtn.type = "button";
+  themeBtn.title = "Switch between light drafting paper and dark surface";
+  themeBtn.onclick = () => {
+    darkSurface = !darkSurface;
+    if (darkSurface) document.documentElement.dataset["atlasTheme"] = "dark";
+    else delete document.documentElement.dataset["atlasTheme"];
+    renderTopbar();
+  };
+  ctrls.append(orientBtn, fitBtn, themeBtn);
 
   topbar.replaceChildren(brand, tabs, ctrls);
 
@@ -1185,16 +1195,10 @@ app.ontoolresult = (result) => {
   }
 };
 
-app.onhostcontextchanged = (ctx) => {
-  if (ctx.theme) applyDocumentTheme(ctx.theme);
-  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
-};
-
 async function boot() {
   await app.connect();
-  const ctx = app.getHostContext();
-  if (ctx?.theme) applyDocumentTheme(ctx.theme);
-  if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+  // Always open on Swiss architectural light drafting paper (#F4F3EE); users can toggle Dark anytime.
+  delete document.documentElement.dataset["atlasTheme"];
   // Auto-adapt orientation when initially mounted in a narrow side pane.
   if (window.innerWidth < 680) orientation = "vertical";
   renderAll(true);
