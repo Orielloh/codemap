@@ -9,6 +9,7 @@ export function inspector(
   canTrace: (id: string) => boolean,
   openFileLogic?: (fileId: string) => void,
   openFunctionLogic?: (fileId: string, symbolId: string) => void,
+  openRefactor?: (fileId: string, suggestedFolder?: string) => void,
 ) {
   const panel = get("inspector"),
     body = get("details");
@@ -255,10 +256,30 @@ export function inspector(
         el("strong", "", `→ ${placement.suggestedFolder}/`),
       );
       alert.append(head, el("p", "placement-alert-text", placement.reason));
+      if (openRefactor) {
+        alert.append(
+          button(
+            `Simulate move to ${placement.suggestedFolder}/ →`,
+            () => openRefactor(file.id, placement.suggestedFolder),
+            "placement-sim-btn",
+            "swap",
+          ),
+        );
+      }
       body.append(alert);
     }
     const fileActions = el("div", "inspector-actions");
     fileActions.append(button("View code", () => code(graph, file), "link", "code"));
+    if (openRefactor) {
+      fileActions.append(
+        button(
+          "Simulate move",
+          () => openRefactor(file.id, placement?.suggestedFolder),
+          "link",
+          "swap",
+        ),
+      );
+    }
     if (openFileLogic) {
       fileActions.append(
         button("Explore logic ↘", () => openFileLogic(file.id), "primary-inline", "expand"),

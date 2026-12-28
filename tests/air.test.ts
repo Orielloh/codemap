@@ -17,9 +17,12 @@ import {
   discoverPlatformFeatures,
   explainLogicNode,
   extractPythonManifestDeps,
+  formatRefactorBrief,
   type LogicNode,
   type ProjectIndex,
+  recommendMoveTargets,
   type Step,
+  simulateFolderRefactor,
 } from "@codemap/air";
 
 const context = { repository: "test", revision: "fixture-1", analyzer: "fixture" };
@@ -919,4 +922,155 @@ test("buildRepoTour and answerMapQuestion deliver grounded onboarding and determ
 
   const unknownAns = answerMapQuestion("quantum flux capacitor", index, intent, folders, features);
   assert.match(unknownAns.title, /No direct match/);
+});
+
+test("recommendMoveTargets and simulateFolderRefactor compute cohesion gains, exact import rewrites, and agent brief", () => {
+  const index: ProjectIndex = {
+    repository: "shop",
+    revision: "rev-ref",
+    analyzer: "test",
+    schemaVersion: 2,
+    scope: "typescript-project",
+    evidence: "static",
+    config: "tsconfig.json",
+    modules: [
+      {
+        id: "module:shop/src/auth/login.ts",
+        path: "src/auth/login.ts",
+        config: "tsconfig.json",
+        length: 80,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [],
+      },
+      // Stranded billing helper living in src/auth instead of src/billing!
+      {
+        id: "module:shop/src/auth/tax.ts",
+        path: "src/auth/tax.ts",
+        config: "tsconfig.json",
+        length: 60,
+        symbols: [{ id: "module:shop/src/auth/tax.ts#calcTax", name: "calcTax", declarations: [] }],
+        exports: [{ name: "calcTax", target: "module:shop/src/auth/tax.ts#calcTax" }],
+        references: [],
+        dependencies: [],
+      },
+      {
+        id: "module:shop/src/features/billing/invoice.ts",
+        path: "src/features/billing/invoice.ts",
+        config: "tsconfig.json",
+        length: 90,
+        symbols: [],
+        exports: [],
+        references: [],
+        dependencies: [
+          {
+            id: "dep-1",
+            kind: "import",
+            typeOnly: false,
+            specifier: "../../auth/tax.js",
+            target: "module:shop/src/auth/tax.ts",
+            range: { start: 0, end: 32 },
+            bindings: [],
+          },
+        ],
+      },
+      {
+        id: "module:shop/src/features/billing/checkout-view.ts",
+        path: "src/features/billing/checkout-view.ts",
+        config: "tsconfig.json",
+        length: 100,
+        symbols: [
+          {
+            id: "module:shop/src/features/billing/checkout-view.ts#checkoutView",
+            name: "checkoutView",
+            declarations: [],
+          },
+        ],
+        exports: [
+          {
+            name: "checkoutView",
+            target: "module:shop/src/features/billing/checkout-view.ts#checkoutView",
+          },
+        ],
+        references: [],
+        dependencies: [
+          {
+            id: "dep-2",
+            kind: "import",
+            typeOnly: false,
+            specifier: "../../auth/tax.js",
+            target: "module:shop/src/auth/tax.ts",
+            range: { start: 0, end: 32 },
+            bindings: [],
+          },
+          {
+            id: "dep-3",
+            kind: "import",
+            typeOnly: false,
+            specifier: "./invoice.js",
+            target: "module:shop/src/features/billing/invoice.ts",
+            range: { start: 33, end: 64 },
+            bindings: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  const intent = analyzeArchitectureIntent(index);
+  const folders = analyzeFolderBoundaries(index, intent);
+  assert.equal(folders.misplaced.length, 1);
+  assert.equal(folders.misplaced[0]?.suggestedFolder, "src/features/billing");
+
+  const recs = recommendMoveTargets(index, "module:shop/src/auth/tax.ts", intent, folders);
+  assert.equal(recs[0]?.targetFolder, "src/features/billing");
+  assert.equal(recs[0]?.crossFolderDelta, -2);
+
+  const plan = simulateFolderRefactor(
+    index,
+    [{ moduleId: "module:shop/src/auth/tax.ts", targetFolder: "src/features/billing" }],
+    intent,
+    folders,
+  );
+  assert.equal(plan.provenance, "deterministic");
+  assert.equal(plan.moves.length, 1);
+  assert.equal(plan.moves[0]?.toPath, "src/features/billing/tax.ts");
+  assert.equal(plan.metrics.crossFolderEdgesBefore, 2);
+  assert.equal(plan.metrics.crossFolderEdgesAfter, 0);
+  assert.equal(plan.metrics.crossFolderDelta, -2);
+  assert.equal(plan.metrics.misplacedBefore, 1);
+  assert.equal(plan.metrics.misplacedAfter, 0);
+  assert.equal(plan.rewrites.length, 2);
+  assert.ok(
+    plan.rewrites.every(
+      (r) => r.oldSpecifier === "../../auth/tax.js" && r.newSpecifier === "./tax.js",
+    ),
+  );
+  assert.ok(
+    plan.impactedFeatures.some((f) => f.filePath === "src/features/billing/checkout-view.ts"),
+  );
+
+  const brief = formatRefactorBrief(plan);
+  assert.match(brief, /src\/auth\/tax\.ts.*src\/features\/billing\/tax\.ts/);
+  assert.match(brief, /\.\.\/\.\.\/auth\/tax\.js.*→.*`\.\/tax\.js`/);
+
+  // Multi-file queue into a brand-new folder works cleanly.
+  const multi = simulateFolderRefactor(
+    index,
+    [
+      { moduleId: "module:shop/src/auth/tax.ts", targetFolder: "src/commerce" },
+      { moduleId: "module:shop/src/features/billing/invoice.ts", targetFolder: "src/commerce" },
+    ],
+    intent,
+    folders,
+  );
+  assert.equal(multi.moves.length, 2);
+  assert.ok(multi.folderDeltas.some((d) => d.folder === "src/commerce" && d.isNewFolder));
+  const invToTax = multi.rewrites.find(
+    (r) =>
+      r.fileId === "module:shop/src/features/billing/invoice.ts" &&
+      r.targetId === "module:shop/src/auth/tax.ts",
+  );
+  assert.equal(invToTax?.newSpecifier, "./tax.js");
 });

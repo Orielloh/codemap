@@ -25,6 +25,7 @@ import {
 import { guidePanel } from "./guide-view.js";
 import { healthPanel } from "./health.js";
 import { inspector } from "./inspector.js";
+import { refactorPanel } from "./refactor-view.js";
 import { sandbox } from "./sandbox.js";
 import { moduleOf } from "./trace-map.js";
 import { tracePanel } from "./trace-panel.js";
@@ -60,6 +61,7 @@ const panel = inspector(
   (id) => entries?.has(id) ?? false,
   (fileId) => void openFileDepth(fileId),
   (fileId, symbolId) => void openFunctionDepth(fileId, symbolId),
+  (fileId, suggestedFolder) => openRefactor(fileId, suggestedFolder),
 );
 const proposals = sandbox();
 
@@ -84,6 +86,7 @@ async function openFileDepth(fileId: string) {
   if (!graph) return;
   const owner = graph.owners.get(fileId);
   if (!owner) return;
+  refactor.close();
   guide.close();
   changes.close();
   features.close();
@@ -99,6 +102,7 @@ async function openFunctionDepth(fileId: string, symbolId: string) {
   if (!graph) return;
   const owner = graph.owners.get(fileId);
   if (!owner) return;
+  refactor.close();
   guide.close();
   changes.close();
   features.close();
@@ -173,7 +177,47 @@ const canvas = diagram({
   diveIn: handleDive,
   zoomOut: zoomOutDepth,
   parentLabel: parentDepthLabel,
+  simulateMove: (fileId, suggestedFolder) => openRefactor(fileId, suggestedFolder),
 });
+const refactor = refactorPanel({
+  onSpotlight(keys) {
+    canvas.spotlight(keys);
+  },
+  openFeature(moduleId, title) {
+    if (!graph) return;
+    refactor.close();
+    panel.close();
+    list = false;
+    worldExpanded = false;
+    depth = { level: "world" };
+    void features.open(graph, { moduleId, title });
+  },
+  inspectFile(fileId) {
+    if (!graph) return;
+    const file = graph.files.get(fileId);
+    if (file) panel.inspect(graph, file);
+  },
+});
+function openRefactor(fileId: string, targetFolder?: string) {
+  if (!graph) return;
+  guide.close();
+  changes.close();
+  features.close();
+  health.close();
+  investigation.close();
+  panel.close();
+  if (list || depth.level === "file" || depth.level === "function" || worldExpanded) {
+    list = false;
+    worldExpanded = false;
+    depth = { level: "world" };
+    page = 0;
+    render(true);
+  }
+  refactor.open(graph, {
+    moduleId: fileId,
+    ...(targetFolder ? { targetFolder } : {}),
+  });
+}
 const features = featurePanel({
   renderCustom(fn, refit = true) {
     canvas.showCustom(fn, refit);
@@ -279,6 +323,7 @@ get("guide").onclick = () => {
     guide.close();
     return;
   }
+  refactor.close();
   changes.close();
   features.close();
   health.close();
@@ -299,6 +344,7 @@ get("changes").onclick = () => {
     changes.close();
     return;
   }
+  refactor.close();
   guide.close();
   features.close();
   health.close();
@@ -319,6 +365,7 @@ get("features").onclick = () => {
     features.close(true);
     return;
   }
+  refactor.close();
   guide.close();
   changes.close();
   health.close();
@@ -389,6 +436,7 @@ get("health").onclick = () => {
     health.close();
     return;
   }
+  refactor.close();
   guide.close();
   changes.close();
   features.close();
@@ -405,6 +453,7 @@ get("health").onclick = () => {
 };
 function beginTrace(entry: string) {
   if (!graph) return;
+  refactor.close();
   guide.close();
   changes.close();
   features.close();
@@ -609,6 +658,9 @@ function render(refit: boolean): void {
             },
             inspectFile(fileId) {
               inspect(fileId);
+            },
+            simulateMove(fileId, suggestedFolder) {
+              openRefactor(fileId, suggestedFolder);
             },
           },
           flow,
@@ -1042,6 +1094,7 @@ document.onkeydown = (e) => {
   }
   if (e.key === "Escape") {
     if (!get("inspector").hidden) panel.close();
+    else if (refactor.active()) refactor.close();
     else if (guide.active()) guide.close();
     else if (changes.active()) changes.close();
     else if (features.active()) features.close(true);
@@ -1072,13 +1125,14 @@ async function update(force = false) {
     const index = await load(graph?.index.revision ?? "", force, request.signal);
     if (index) {
       const initial = !graph;
+      const wasRefactor = refactor.active();
       const wasGuide = guide.active();
       const wasChanges = changes.active();
       const wasFeatures = features.active();
       const wasHealth = health.active();
       const priorTrace = investigation.active() ? investigation.current() : undefined;
       const priorInspected =
-        !wasHealth && !priorTrace && !wasFeatures && !wasChanges && !wasGuide
+        !wasHealth && !priorTrace && !wasFeatures && !wasChanges && !wasGuide && !wasRefactor
           ? panel.current()
           : undefined;
       lookup?.abort();
@@ -1086,6 +1140,8 @@ async function update(force = false) {
       logicCache.clear();
       features.clearCache();
       entries = undefined;
+      refactor.clear();
+      refactor.close();
       guide.close();
       changes.close();
       features.close();
@@ -1124,7 +1180,9 @@ async function update(force = false) {
       tree(graph);
       if (palette instanceof HTMLDialogElement && palette.open) search();
       render(initial);
-      if (wasGuide) {
+      if (wasRefactor) {
+        refactor.open(graph);
+      } else if (wasGuide) {
         guide.open(graph);
       } else if (wasChanges) {
         void changes.open(graph);

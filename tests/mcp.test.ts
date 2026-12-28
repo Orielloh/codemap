@@ -139,13 +139,22 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
         method: "tools/call",
         params: { name: "codemap_feature_map", arguments: { query: "Checkout" } },
       },
+      {
+        jsonrpc: "2.0",
+        id: 13,
+        method: "tools/call",
+        params: {
+          name: "codemap_plan_move",
+          arguments: { module: "pricing.ts", targetFolder: "billing" },
+        },
+      },
       { jsonrpc: "2.0", id: 11, method: "unknown/method" },
       "{not-json",
     ]);
 
     assert.equal(code, 0, stderr);
     assert.equal(stderr, "");
-    assert.equal(responses.length, 13);
+    assert.equal(responses.length, 14);
 
     const byId = new Map(responses.map((r) => [r["id"], r]));
     function resultOf(id: number): Record<string, unknown> {
@@ -175,6 +184,7 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
         "codemap_impact",
         "codemap_feature_map",
         "codemap_diff",
+        "codemap_plan_move",
       ],
     );
 
@@ -252,6 +262,19 @@ test("MCP server handles lifecycle, read-only architectural tools, impact, and e
         ["checkout.ts", 1, "final"],
       ],
     );
+
+    const planRes = structuredOf<{
+      plan: {
+        moves: { fromPath: string; toPath: string }[];
+        rewrites: { oldSpecifier: string; newSpecifier: string }[];
+      };
+      brief: string;
+    }>(13);
+    assert.equal(planRes.plan.moves[0]?.fromPath, "pricing.ts");
+    assert.equal(planRes.plan.moves[0]?.toPath, "billing/pricing.ts");
+    assert.equal(planRes.plan.rewrites[0]?.oldSpecifier, "./pricing.js");
+    assert.equal(planRes.plan.rewrites[0]?.newSpecifier, "./billing/pricing.js");
+    assert.match(planRes.brief, /Architectural Refactor Plan/);
 
     const methodNotFound = byId.get(11)?.["error"] as { code: number } | undefined;
     assert.equal(methodNotFound?.code, -32601);

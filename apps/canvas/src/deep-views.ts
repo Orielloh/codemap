@@ -20,6 +20,7 @@ export interface WorldActions {
   enterGroup: (groupKey: string) => void;
   enterFile: (fileId: string) => void;
   inspectFile: (fileId: string) => void;
+  simulateMove?: (fileId: string, suggestedFolder: string) => void;
 }
 
 export function renderWorldMap(
@@ -162,8 +163,15 @@ export function renderWorldMap(
       main.type = "button";
       const badge = fileExtBadge(file.path);
       main.append(el("span", badge.cls, badge.label), el("span", "label", basename(file.path)));
+      let moveBtn: HTMLButtonElement | undefined;
       if (placement) {
-        main.append(el("span", "misplaced-pill", "MOVE?"));
+        moveBtn = el("button", "misplaced-pill misplaced-action", "MOVE?");
+        moveBtn.type = "button";
+        moveBtn.title = `${placement.reason}\nClick to simulate move`;
+        moveBtn.onclick = (e) => {
+          e.stopPropagation();
+          actions.simulateMove?.(file.id, placement.suggestedFolder);
+        };
       } else if (modIntent?.role === "main-export") {
         main.append(el("span", "row-tag main-export", "MAIN"));
       } else if (modIntent?.role === "entry-point") {
@@ -181,7 +189,7 @@ export function renderWorldMap(
       const dive = button("", () => actions.enterFile(file.id), "world-dive", "expand");
       dive.title = `Zoom inside ${basename(file.path)}`;
       dive.setAttribute("aria-label", dive.title);
-      tile.append(main, dive);
+      tile.append(main, ...(moveBtn ? [moveBtn] : []), dive);
       tile.onpointerenter = () => setHover(file.id);
       tile.onpointerleave = () => {
         if (hoveredFile === file.id) setHover(undefined);

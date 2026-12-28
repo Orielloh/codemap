@@ -711,6 +711,15 @@
     border: 1px solid #ecc272;
     white-space: nowrap;
   }
+  .misplaced-pill.misplaced-action {
+    cursor: pointer;
+    gap: 0;
+  }
+  .misplaced-pill.misplaced-action:hover {
+    background: #fde2a8;
+    color: #7c3504;
+    border-color: #d99322;
+  }
   .node-badge-row {
     display: flex;
     align-items: center;
@@ -1788,6 +1797,405 @@
     color: white;
   }
 
+  /* Interactive Folder Refactoring Preview */
+  body:has(#refactor-panel:not([hidden])) :is(#explorer, #show, .tabs) {
+    display: none;
+  }
+  #refactor-panel {
+    width: clamp(332px, 26vw, 420px);
+  }
+  #refactor-panel .bar {
+    gap: 9px;
+    border-bottom: 1px solid var(--border);
+  }
+  #exit-refactor {
+    margin-left: auto;
+  }
+  #refactor-body {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 12px 14px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    scrollbar-width: thin;
+  }
+  .refactor-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .refactor-sec-head {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #61728d;
+  }
+  .refactor-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 11px 12px;
+    border: 1px solid #d7e1f0;
+    border-radius: 10px;
+    background: #fafcff;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .refactor-picker-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .refactor-label,
+  .refactor-subhead {
+    font-size: 11px;
+    font-weight: 600;
+    color: #5b6e8a;
+  }
+  .refactor-select {
+    width: 100%;
+    height: 34px;
+    padding: 0 8px;
+    border: 1px solid #cbd5e4;
+    border-radius: 7px;
+    background: white;
+    font: 12px var(--mono);
+    color: #1e2e49;
+  }
+  .refactor-rec-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .refactor-rec {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+    padding: 7px 9px;
+    border: 1px solid #d9e3f2;
+    border-radius: 8px;
+    background: white;
+  }
+  .refactor-rec:hover {
+    border-color: #9bb8f5;
+    background: #f2f6ff;
+  }
+  .refactor-rec.selected {
+    border-color: var(--blue);
+    background: #eaf1ff;
+  }
+  .refactor-rec-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .refactor-rec-folder {
+    font: 600 12px var(--mono);
+    color: #1b2c48;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .refactor-rec-reason {
+    font-size: 11.5px;
+    color: #556782;
+    line-height: 1.32;
+  }
+  .refactor-delta {
+    flex: none;
+    padding: 1.5px 7px;
+    border-radius: 99px;
+    font: 600 10.5px var(--mono);
+    white-space: nowrap;
+  }
+  .refactor-delta.good {
+    background: #e2f7ee;
+    color: #087350;
+  }
+  .refactor-delta.warn {
+    background: #fef2d8;
+    color: #9f4d08;
+  }
+  .refactor-delta.neutral {
+    background: #edf2f8;
+    color: #4f617c;
+  }
+  .refactor-dest-row {
+    display: flex;
+    gap: 6px;
+  }
+  .refactor-dest-input {
+    flex: 1;
+    min-width: 0;
+    height: 34px;
+    padding: 0 9px;
+    border: 1px solid #cbd5e4;
+    border-radius: 7px;
+    background: white;
+    font: 12px var(--mono);
+  }
+  .refactor-dest-input:focus {
+    outline: 2px solid var(--blue);
+    outline-offset: -1px;
+  }
+  .refactor-stage-btn {
+    height: 34px;
+    padding: 0 11px;
+    border-radius: 7px;
+    background: var(--blue);
+    color: white;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .refactor-stage-btn:hover {
+    background: #1749c4;
+    color: white;
+  }
+  .refactor-error {
+    font-size: 11.5px;
+    color: #b42318;
+  }
+  .refactor-empty {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: #5b6e8a;
+  }
+  .refactor-queue-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .refactor-move-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border: 1px solid #e1e8f4;
+    border-radius: 7px;
+    background: white;
+  }
+  .refactor-move-paths {
+    flex: 1;
+    min-width: 0;
+    font: 11.5px / 1.35 var(--mono);
+  }
+  .refactor-move-from {
+    color: #62748e;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .refactor-move-to {
+    color: #1749c4;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .refactor-remove {
+    padding: 4px;
+    color: #7c8ca3;
+  }
+  .refactor-kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .refactor-kpi {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 6px 4px;
+    border-radius: 7px;
+    background: #eef3fa;
+    text-align: center;
+  }
+  .refactor-kpi.good {
+    background: #e3f7ef;
+  }
+  .refactor-kpi.warn {
+    background: #fef3dc;
+  }
+  .refactor-kpi-val {
+    font: 700 12.5px var(--mono);
+    color: #1b2c48;
+  }
+  .refactor-kpi.good .refactor-kpi-val {
+    color: #087350;
+  }
+  .refactor-kpi.warn .refactor-kpi-val {
+    color: #9f4d08;
+  }
+  .refactor-kpi-lbl {
+    font-size: 10.5px;
+    color: #5b6e8a;
+  }
+  .refactor-summary {
+    margin: 0;
+    font-size: 12.2px;
+    line-height: 1.42;
+    color: #32445f;
+  }
+  .refactor-warnings {
+    padding: 7px 9px;
+    border-radius: 7px;
+    background: #fff7e6;
+    border: 1px solid #f0c97a;
+    font-size: 11.5px;
+    color: #8f4707;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .refactor-export-row {
+    display: flex;
+    gap: 6px;
+  }
+  .refactor-export-row .primary {
+    flex: 1;
+    justify-content: center;
+  }
+  .refactor-folder-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 8px;
+    border: 1px solid #e2e8f2;
+    border-radius: 7px;
+    background: white;
+  }
+  .refactor-folder-name {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    font: 600 11.5px var(--mono);
+    color: #21324e;
+  }
+  .refactor-folder-name span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .refactor-folder-name .icon {
+    width: 14px;
+    height: 14px;
+    color: #5c7294;
+  }
+  .refactor-new-pill {
+    flex: none;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #e5eeff;
+    color: #1749c4;
+    font-size: 9.5px;
+    font-weight: 700;
+  }
+  .refactor-folder-stats {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+  }
+  .refactor-file-count {
+    font: 11px var(--mono);
+    color: #6b7d98;
+  }
+  .refactor-details {
+    border: 1px solid #dce4f1;
+    border-radius: 9px;
+    background: #fafcff;
+    padding: 6px 9px;
+  }
+  .refactor-details-sum {
+    height: 26px;
+    padding: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: #2b3d59;
+  }
+  .refactor-rewrite-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .refactor-rewrite-row {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 6px 8px;
+    border: 1px solid #e3eaf5;
+    border-radius: 7px;
+    background: white;
+  }
+  .refactor-rewrite-file {
+    font: 600 11px var(--mono);
+    color: #364968;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .refactor-rewrite-spec {
+    font: 11px var(--mono);
+    color: #1749c4;
+    overflow-wrap: anywhere;
+  }
+  .refactor-rewrite-note {
+    font-size: 11px;
+    color: #9f4d08;
+  }
+  .refactor-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .refactor-chip,
+  .refactor-feat-chip {
+    padding: 4px 8px;
+    border-radius: 99px;
+    border: 1px solid #d5dfee;
+    background: #f6f9fe;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: #2c4366;
+  }
+  .refactor-chip.staged {
+    border-color: #82d3b4;
+    background: #e5f8f0;
+    color: #087350;
+  }
+  .refactor-chip.active {
+    border-color: var(--blue);
+    background: #eaf1ff;
+    color: #1749c4;
+  }
+  .placement-sim-btn {
+    margin-top: 8px;
+    width: 100%;
+    justify-content: center;
+    padding: 6px 10px;
+    border-radius: 7px;
+    background: #d97706;
+    color: white;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .placement-sim-btn:hover {
+    background: #b45309;
+    color: white;
+  }
+
   /* Visual PR & Agent Diff Mode */
   body:has(#diff-panel:not([hidden])) :is(#explorer, #show, .tabs, #world-expand) {
     display: none;
@@ -2763,8 +3171,9 @@
   }
   .inspector-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 6px 8px;
     margin-bottom: 6px;
   }
   .primary-inline {

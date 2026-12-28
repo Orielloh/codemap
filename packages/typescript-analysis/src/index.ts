@@ -5,6 +5,11 @@ export {
   type ArchitectureDiff,
   diffArchitectures,
   type ExecutionEvent,
+  formatRefactorBrief,
+  type MoveProposal,
+  type RefactorPlan,
+  recommendMoveTargets,
+  simulateFolderRefactor,
 } from "@codemap/air";
 export { prepareExecution } from "./execution.js";
 

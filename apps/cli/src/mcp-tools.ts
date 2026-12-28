@@ -1,6 +1,10 @@
 import {
   AnalysisInputError,
   diffArchitectures,
+  formatRefactorBrief,
+  type MoveProposal,
+  recommendMoveTargets,
+  simulateFolderRefactor,
   TypeScriptProject,
 } from "@codemap/typescript-analysis";
 import { listGitDiffRefs, readGitProjectFiles } from "./git-diff.js";
@@ -229,6 +233,42 @@ export const mcpTools = [
         base: {
           type: "string",
           description: "Optional git ref (e.g. HEAD, HEAD~1, main, or commit SHA).",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: readOnlyAnnotations,
+  },
+  {
+    name: "codemap_plan_move",
+    description:
+      "Read-only folder refactoring simulator: simulate moving one or more files into target folders and return exact before/after folder cohesion deltas, cross-folder edge reduction, exact import rewrites, impacted Platform Features, top auto-ranked destination folder recommendations, and a copy-ready Markdown agent refactoring brief.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        module: {
+          type: "string",
+          description:
+            "Single relative file path or canonical module ID to evaluate or move (alternative to moves array).",
+        },
+        targetFolder: {
+          type: "string",
+          description:
+            "Destination folder path (e.g. packages/air/src or .) when using single module. If omitted, recommends best target folders and simulates the top recommendation.",
+        },
+        moves: {
+          type: "array",
+          description:
+            "Multi-file move queue: list of { module, targetFolder } moves to simulate together.",
+          items: {
+            type: "object",
+            properties: {
+              module: { type: "string" },
+              targetFolder: { type: "string" },
+            },
+            required: ["module", "targetFolder"],
+            additionalProperties: false,
+          },
         },
       },
       additionalProperties: false,
@@ -954,6 +994,67 @@ export function createMcpHandler(
               baseSnapshot.label,
               refs?.dirty ? "Working tree" : "Current",
             );
+            break;
+          }
+          case "codemap_plan_move": {
+            const singleModuleRef = readOptionalString(args, "module");
+            const singleTarget = readOptionalString(args, "targetFolder");
+            const rawMoves = args["moves"];
+            const archIntent = analysis.intent();
+            const folderAnalysis = analysis.folders();
+            const catalog = analysis.featureCatalog();
+
+            const proposals: MoveProposal[] = [];
+            let recommendations: ReturnType<typeof recommendMoveTargets> | undefined;
+
+            if (Array.isArray(rawMoves) && rawMoves.length > 0) {
+              for (const entry of rawMoves) {
+                if (
+                  !isRecord(entry) ||
+                  typeof entry["module"] !== "string" ||
+                  typeof entry["targetFolder"] !== "string"
+                ) {
+                  throw new AnalysisInputError(
+                    "Each entry in moves must have string module and targetFolder.",
+                  );
+                }
+                const mod = findModule(analysis.index.modules, entry["module"]);
+                if (!mod) {
+                  throw new AnalysisInputError(`Module not found in index: ${entry["module"]}`);
+                }
+                proposals.push({ moduleId: mod.id, targetFolder: entry["targetFolder"] });
+              }
+            } else if (singleModuleRef) {
+              const mod = findModule(analysis.index.modules, singleModuleRef);
+              if (!mod) {
+                throw new AnalysisInputError(`Module not found in index: ${singleModuleRef}`);
+              }
+              recommendations = recommendMoveTargets(
+                analysis.index,
+                mod.id,
+                archIntent,
+                folderAnalysis,
+              );
+              const chosenTarget = singleTarget ?? recommendations[0]?.targetFolder;
+              if (chosenTarget) {
+                proposals.push({ moduleId: mod.id, targetFolder: chosenTarget });
+              }
+            } else {
+              throw new AnalysisInputError("Provide either module or a non-empty moves array.");
+            }
+
+            const plan = simulateFolderRefactor(
+              analysis.index,
+              proposals,
+              archIntent,
+              folderAnalysis,
+              catalog.features,
+            );
+            data = {
+              plan,
+              brief: formatRefactorBrief(plan),
+              ...(recommendations ? { recommendations } : {}),
+            };
             break;
           }
           default:

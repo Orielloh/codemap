@@ -48,6 +48,7 @@ interface Actions {
   diveIn?: (target: DiveTarget) => void;
   zoomOut?: () => void;
   parentLabel?: () => string | undefined;
+  simulateMove?: (fileId: string, suggestedFolder: string) => void;
 }
 
 export function diagram(actions: Actions) {
@@ -457,8 +458,13 @@ export function diagram(actions: Actions) {
       const badgeText = modIntent ? modIntent.roleLabel : (groupIntent?.roleLabel ?? "Module");
       badgeRow.append(el("span", `role-badge role-${badgeTone}`, badgeText));
       if (placement) {
-        const flag = el("span", "misplaced-pill", "Move?");
-        flag.title = placement.reason;
+        const flag = el("button", "misplaced-pill misplaced-action", "Move?");
+        flag.type = "button";
+        flag.title = `${placement.reason}\nClick to simulate move`;
+        flag.onclick = (e) => {
+          e.stopPropagation();
+          if (file) actions.simulateMove?.(file.id, placement.suggestedFolder);
+        };
         badgeRow.append(flag);
       }
       meta.append(badgeRow);
@@ -548,12 +554,20 @@ export function diagram(actions: Actions) {
         el("span", `cohesion-pill grade-${frame.cohesionGrade}`, frame.cohesionLabel),
       );
       if (frame.misplacedCount > 0) {
+        const firstMisplaced = fullGraph.folders.folders[frame.path]?.misplaced[0];
         const badge = el(
-          "span",
-          "misplaced-pill",
+          "button",
+          "misplaced-pill misplaced-action",
           `${frame.misplacedCount} ${frame.misplacedCount === 1 ? "move?" : "moves?"}`,
         );
-        badge.title = `${frame.misplacedCount} file(s) inside ${frame.path} have stronger ties to another folder.`;
+        badge.type = "button";
+        badge.title = `${frame.misplacedCount} file(s) inside ${frame.path} have stronger ties to another folder. Click to simulate.`;
+        badge.onclick = (e) => {
+          e.stopPropagation();
+          if (firstMisplaced) {
+            actions.simulateMove?.(firstMisplaced.moduleId, firstMisplaced.suggestedFolder);
+          }
+        };
         head.append(badge);
       }
       box.append(head);

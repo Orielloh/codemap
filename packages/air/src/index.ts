@@ -117,6 +117,18 @@ export {
   type PythonFunctionSummary,
 } from "./python.js";
 export {
+  type FolderCohesionDelta,
+  formatRefactorBrief,
+  type ImportRewrite,
+  type MoveProposal,
+  type MoveRecommendation,
+  normalizeTargetFolder,
+  type PlannedFileMove,
+  type RefactorPlan,
+  recommendMoveTargets,
+  simulateFolderRefactor,
+} from "./refactor.js";
+export {
   compareExecutions,
   cpuCostUsd,
   failureImpact,
