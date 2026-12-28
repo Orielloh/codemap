@@ -1069,7 +1069,7 @@ pre {
   gap: 14px;
 }
 
-.footer-brand strong {
+.site-footer .footer-brand strong {
   color: var(--ink);
   font-weight: 700;
 }
