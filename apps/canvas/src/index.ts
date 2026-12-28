@@ -5,6 +5,7 @@ import {
   exportFeatureMarkdown,
   exportLogicMarkdown,
   isTestOrBenchPath,
+  type ProductCapabilityMap,
   type ProjectIndex,
 } from "@codemap/air";
 import { buildPanel } from "./build-view.js";
@@ -1424,6 +1425,7 @@ async function update(force = false) {
       const wasGuide = guide.active();
       const wasChanges = changes.active();
       const wasFeatures = features.active();
+      const priorStory = wasFeatures ? features.currentStory() : undefined;
       const wasHealth = health.active();
       const priorTrace = investigation.active() ? investigation.current() : undefined;
       const priorInspected =
@@ -1497,7 +1499,15 @@ async function update(force = false) {
       tree(graph);
       if (palette instanceof HTMLDialogElement && palette.open) search();
       render(initial);
-      if (wasBuild) {
+      if (pendingDirectorStory && pendingDirectorStory.repository === index.repository) {
+        const storyToOpen = pendingDirectorStory;
+        pendingDirectorStory = undefined;
+        features.openStory(graph, storyToOpen);
+      } else if (pendingDirectorStop) {
+        const stopToRun = pendingDirectorStop;
+        pendingDirectorStop = undefined;
+        executeDirectorStop(stopToRun);
+      } else if (wasBuild) {
         build.open(graph, wasBuildTab);
       } else if (index.modules.length === 0) {
         build.open(graph, "blueprint");
@@ -1507,6 +1517,8 @@ async function update(force = false) {
         guide.open(graph);
       } else if (wasChanges) {
         void changes.open(graph);
+      } else if (priorStory && priorStory.repository === index.repository) {
+        features.openStory(graph, priorStory);
       } else if (wasFeatures) {
         void features.open(graph);
       } else if (wasHealth) {
@@ -1657,10 +1669,68 @@ function executeDirectorStop(stop: DirectorStop) {
   if (spotKey) canvas.spotlight(new Set([spotKey]));
 }
 
+let pendingDirectorStory: ProductCapabilityMap | undefined;
+let pendingDirectorStop: DirectorStop | undefined;
+
+function normalizedClientRoot(dir?: string): string {
+  return (dir ?? "").replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
+}
+
+function needsWorkspaceSync(rootDir?: string, repository?: string): boolean {
+  if (rootDir && workspaceState?.active.rootDir) {
+    if (normalizedClientRoot(rootDir) !== normalizedClientRoot(workspaceState.active.rootDir)) {
+      return true;
+    }
+  }
+  if (repository && graph && graph.index.repository !== repository) {
+    return true;
+  }
+  return false;
+}
+
+function triggerDirectorWorkspaceReload() {
+  active?.abort();
+  active = undefined;
+  clearRevisionCache();
+  void refreshWorkspaceMeta();
+  void update(true);
+}
+
 const director = agentDirector({
-  executeStop: executeDirectorStop,
-  openFeatureStory(story) {
-    if (!graph) return;
+  executeStop(stop, rootDir) {
+    if (needsWorkspaceSync(rootDir)) {
+      pendingDirectorStop = stop;
+      pendingDirectorStory = undefined;
+      triggerDirectorWorkspaceReload();
+      return;
+    }
+    executeDirectorStop(stop);
+  },
+  openFeatureStory(story, rootDir) {
+    if (needsWorkspaceSync(rootDir, story.repository)) {
+      pendingDirectorStory = story;
+      pendingDirectorStop = undefined;
+      if (graph) {
+        build.close();
+        refactor.close();
+        guide.close();
+        changes.close();
+        health.close();
+        investigation.close();
+        panel.close();
+        list = false;
+        worldExpanded = false;
+        depth = { level: "world" };
+        features.openStory(graph, story);
+      }
+      triggerDirectorWorkspaceReload();
+      return;
+    }
+    if (!graph) {
+      pendingDirectorStory = story;
+      return;
+    }
+    pendingDirectorStory = undefined;
     build.close();
     refactor.close();
     guide.close();
@@ -1672,6 +1742,15 @@ const director = agentDirector({
     worldExpanded = false;
     depth = { level: "world" };
     features.openStory(graph, story);
+  },
+  syncWorkspace(rootDir) {
+    if (!needsWorkspaceSync(rootDir)) return;
+    pendingDirectorStory = undefined;
+    pendingDirectorStop = undefined;
+    depth = { level: "world" };
+    worldExpanded = false;
+    page = 0;
+    triggerDirectorWorkspaceReload();
   },
 });
 

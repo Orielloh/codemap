@@ -1621,6 +1621,10 @@ export function createMcpHandler(
           }
           const ws = options.setWorkspace(targetPath, cfg);
           const refreshed = load();
+          const canvasSync = dispatchCanvasDirective(ws.rootDir, {
+            kind: "workspace",
+            ...(ws.config ? { config: ws.config } : {}),
+          });
           const seamReport = analyzeRuntimeSeams(
             refreshed.analysis.index,
             refreshed.sources ?? new Map(),
@@ -1636,6 +1640,8 @@ export function createMcpHandler(
             rootDir: ws.rootDir,
             config: refreshed.analysis.index.config,
             modules: refreshed.analysis.index.modules.length,
+            canvasSynced: canvasSync.delivered,
+            canvasUrl: canvasSync.canvasUrl,
             productCapabilities: caps.slice(0, 15).map((c) => ({
               id: c.id,
               title: c.title,

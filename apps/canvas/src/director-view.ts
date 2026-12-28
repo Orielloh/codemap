@@ -19,15 +19,24 @@ export interface DirectorStop {
 
 export type CanvasDirective =
   | {
+      readonly kind: "workspace";
+      readonly seq: number;
+      readonly issuedAt: string;
+      readonly rootDir: string;
+      readonly config?: string;
+    }
+  | {
       readonly kind: "focus";
       readonly seq: number;
       readonly issuedAt: string;
+      readonly rootDir?: string;
       readonly stop: DirectorStop;
     }
   | {
       readonly kind: "tour";
       readonly seq: number;
       readonly issuedAt: string;
+      readonly rootDir?: string;
       readonly title: string;
       readonly summary?: string;
       readonly steps: readonly DirectorStop[];
@@ -36,12 +45,14 @@ export type CanvasDirective =
       readonly kind: "feature-story";
       readonly seq: number;
       readonly issuedAt: string;
+      readonly rootDir?: string;
       readonly story: ProductCapabilityMap;
     };
 
 export interface DirectorHost {
-  readonly executeStop: (stop: DirectorStop) => void;
-  readonly openFeatureStory: (story: ProductCapabilityMap) => void;
+  readonly executeStop: (stop: DirectorStop, rootDir?: string) => void;
+  readonly openFeatureStory: (story: ProductCapabilityMap, rootDir?: string) => void;
+  readonly syncWorkspace?: (rootDir: string) => void;
 }
 
 /**
@@ -72,7 +83,13 @@ export function agentDirector(host: DirectorHost) {
   }
 
   function currentStops(): readonly DirectorStop[] {
-    if (!activeDirective || activeDirective.kind === "feature-story") return [];
+    if (
+      !activeDirective ||
+      activeDirective.kind === "feature-story" ||
+      activeDirective.kind === "workspace"
+    ) {
+      return [];
+    }
     return activeDirective.kind === "focus" ? [activeDirective.stop] : activeDirective.steps;
   }
 
@@ -81,7 +98,7 @@ export function agentDirector(host: DirectorHost) {
     if (!stops.length) return;
     stepIndex = Math.max(0, Math.min(stops.length - 1, nextIndex));
     const stop = stops[stepIndex];
-    if (stop) host.executeStop(stop);
+    if (stop) host.executeStop(stop, activeDirective?.rootDir);
     render();
   }
 
@@ -165,10 +182,16 @@ export function agentDirector(host: DirectorHost) {
     if (directive.seq <= lastSeq) return;
     lastSeq = directive.seq;
     stopAutoPlay();
+    if (directive.kind === "workspace") {
+      activeDirective = undefined;
+      if (root) root.hidden = true;
+      host.syncWorkspace?.(directive.rootDir);
+      return;
+    }
     if (directive.kind === "feature-story") {
       activeDirective = undefined;
       if (root) root.hidden = true;
-      host.openFeatureStory(directive.story);
+      host.openFeatureStory(directive.story, directive.rootDir);
       return;
     }
     activeDirective = directive;

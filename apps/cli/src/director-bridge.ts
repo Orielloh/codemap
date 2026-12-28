@@ -29,15 +29,24 @@ export interface DirectorStop {
 
 export type CanvasDirective =
   | {
+      readonly kind: "workspace";
+      readonly seq: number;
+      readonly issuedAt: string;
+      readonly rootDir: string;
+      readonly config?: string;
+    }
+  | {
       readonly kind: "focus";
       readonly seq: number;
       readonly issuedAt: string;
+      readonly rootDir?: string;
       readonly stop: DirectorStop;
     }
   | {
       readonly kind: "tour";
       readonly seq: number;
       readonly issuedAt: string;
+      readonly rootDir?: string;
       readonly title: string;
       readonly summary?: string;
       readonly steps: readonly DirectorStop[];
@@ -46,6 +55,7 @@ export type CanvasDirective =
       readonly kind: "feature-story";
       readonly seq: number;
       readonly issuedAt: string;
+      readonly rootDir?: string;
       readonly story: ProductCapabilityMap;
     };
 
@@ -203,6 +213,7 @@ let directiveSeq = Date.now();
 export function dispatchCanvasDirective(
   rootDir: string,
   payload:
+    | { readonly kind: "workspace"; readonly config?: string }
     | { readonly kind: "focus"; readonly stop: DirectorStop }
     | {
         readonly kind: "tour";
@@ -220,29 +231,41 @@ export function dispatchCanvasDirective(
   readonly directive: CanvasDirective;
 } {
   directiveSeq += 1;
+  const resolvedRoot = resolve(rootDir);
   const directive: CanvasDirective =
-    payload.kind === "focus"
+    payload.kind === "workspace"
       ? {
-          kind: "focus",
+          kind: "workspace",
           seq: directiveSeq,
           issuedAt: new Date().toISOString(),
-          stop: payload.stop,
+          rootDir: resolvedRoot,
+          ...(payload.config ? { config: payload.config } : {}),
         }
-      : payload.kind === "tour"
+      : payload.kind === "focus"
         ? {
-            kind: "tour",
+            kind: "focus",
             seq: directiveSeq,
             issuedAt: new Date().toISOString(),
-            title: payload.title,
-            ...(payload.summary ? { summary: payload.summary } : {}),
-            steps: payload.steps,
+            rootDir: resolvedRoot,
+            stop: payload.stop,
           }
-        : {
-            kind: "feature-story",
-            seq: directiveSeq,
-            issuedAt: new Date().toISOString(),
-            story: payload.story,
-          };
+        : payload.kind === "tour"
+          ? {
+              kind: "tour",
+              seq: directiveSeq,
+              issuedAt: new Date().toISOString(),
+              rootDir: resolvedRoot,
+              title: payload.title,
+              ...(payload.summary ? { summary: payload.summary } : {}),
+              steps: payload.steps,
+            }
+          : {
+              kind: "feature-story",
+              seq: directiveSeq,
+              issuedAt: new Date().toISOString(),
+              rootDir: resolvedRoot,
+              story: payload.story,
+            };
 
   const session = findActiveCanvasSession(rootDir);
   const targetRoot = session?.rootDir ?? rootDir;
@@ -270,8 +293,9 @@ export function dispatchCanvasDirective(
         headers: {
           "Content-Type": "application/json",
           "Content-Length": body.length,
+          "X-CodeMap": "canvas",
         },
-        timeout: 1500,
+        timeout: 2500,
       },
       (res) => {
         res.resume();

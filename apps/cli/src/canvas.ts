@@ -221,6 +221,36 @@ export function startCanvas(options: CanvasStartOptions = {}) {
   const sseClients = new Set<ServerResponse>();
   let latestDirective: CanvasDirective | undefined;
 
+  function normalizedWorkspaceRoot(dir: string): string {
+    return resolve(dir).replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
+  }
+
+  function syncCanvasSessionRegistration(prevRootDir: string, nextRootDir: string) {
+    const addr = server.address();
+    if (!addr || typeof addr === "string") return;
+    if (normalizedWorkspaceRoot(prevRootDir) !== normalizedWorkspaceRoot(nextRootDir)) {
+      unregisterCanvasSession(prevRootDir);
+    }
+    registerCanvasSession(nextRootDir, `http://${host}:${addr.port}/`, addr.port);
+  }
+
+  function switchWorkspaceQuick(nextWs: WorkspaceEntry) {
+    const prevWs = activeWorkspace;
+    if (
+      normalizedWorkspaceRoot(prevWs.rootDir) === normalizedWorkspaceRoot(nextWs.rootDir) &&
+      prevWs.config === nextWs.config
+    ) {
+      return false;
+    }
+    activeWorkspace = nextWs;
+    current = undefined;
+    attachWatcher(nextWs.rootDir);
+    saveRecentWorkspace(prevWs);
+    recentWorkspaces = saveRecentWorkspace(nextWs);
+    syncCanvasSessionRegistration(prevWs.rootDir, nextWs.rootDir);
+    return true;
+  }
+
   function broadcastDirective(directive: CanvasDirective) {
     latestDirective = directive;
     const payload = `event: directive\ndata: ${JSON.stringify(directive)}\n\n`;
@@ -326,18 +356,35 @@ export function startCanvas(options: CanvasStartOptions = {}) {
       // Local MCP server -> live canvas director push (loopback host + x-codemap header).
       if (path === "/agent/directive" && req.method === "POST") {
         if (req.headers["x-codemap"] !== "canvas") return send(403, "Forbidden");
-        const payload = await readJsonBody(req, 64 * 1024);
+        const payload = await readJsonBody(req, 512 * 1024);
         if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
           return send(400, "Expected a valid CanvasDirective JSON object.");
         }
         const rec = payload as Record<string, unknown>;
-        if (rec["kind"] !== "focus" && rec["kind"] !== "tour" && rec["kind"] !== "feature-story") {
-          return send(400, "Expected directive kind focus, tour, or feature-story.");
+        if (
+          rec["kind"] !== "workspace" &&
+          rec["kind"] !== "focus" &&
+          rec["kind"] !== "tour" &&
+          rec["kind"] !== "feature-story"
+        ) {
+          return send(400, "Expected directive kind workspace, focus, tour, or feature-story.");
+        }
+        let workspaceSwitched = false;
+        const directiveRoot = typeof rec["rootDir"] === "string" ? rec["rootDir"].trim() : "";
+        const directiveConfig =
+          typeof rec["config"] === "string" ? rec["config"].trim() : undefined;
+        if (
+          directiveRoot &&
+          normalizedWorkspaceRoot(directiveRoot) !==
+            normalizedWorkspaceRoot(activeWorkspace.rootDir)
+        ) {
+          const nextWs = resolveWorkspaceTarget(directiveRoot, directiveConfig);
+          workspaceSwitched = switchWorkspaceQuick(nextWs);
         }
         broadcastDirective(payload as CanvasDirective);
         return send(
           200,
-          JSON.stringify({ delivered: true, clients: sseClients.size }),
+          JSON.stringify({ delivered: true, clients: sseClients.size, workspaceSwitched }),
           "application/json",
         );
       }
@@ -378,6 +425,7 @@ export function startCanvas(options: CanvasStartOptions = {}) {
           refreshed = refresh(true);
           saveRecentWorkspace(prevWs);
           recentWorkspaces = saveRecentWorkspace(nextWs);
+          syncCanvasSessionRegistration(prevWs.rootDir, nextWs.rootDir);
         } catch (err) {
           activeWorkspace = prevWs;
           current = prevCurrent;
@@ -421,6 +469,7 @@ export function startCanvas(options: CanvasStartOptions = {}) {
           refreshed = refresh(true);
           saveRecentWorkspace(prevWs);
           recentWorkspaces = saveRecentWorkspace(nextWs);
+          syncCanvasSessionRegistration(prevWs.rootDir, nextWs.rootDir);
         } catch (err) {
           activeWorkspace = prevWs;
           current = prevCurrent;
@@ -732,7 +781,7 @@ export function startCanvas(options: CanvasStartOptions = {}) {
     }
   });
 
-  function shutdown() {
+  server.on("close", () => {
     clearInterval(sseKeepAlive);
     for (const client of sseClients) {
       try {
@@ -742,8 +791,12 @@ export function startCanvas(options: CanvasStartOptions = {}) {
       }
     }
     sseClients.clear();
-    unregisterCanvasSession(activeWorkspace.rootDir);
     watcher?.close();
+    watcher = undefined;
+  });
+
+  function shutdown() {
+    unregisterCanvasSession(activeWorkspace.rootDir);
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 500).unref();
   }

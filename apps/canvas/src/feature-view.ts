@@ -1100,6 +1100,7 @@ export function featurePanel(actions: FeaturePanelActions) {
     close,
     active: () => openState,
     currentEvolution: () => activeEvo,
+    currentStory: () => activeStory,
     clearCache() {
       savedRevision = "";
       savedScrollTop = 0;
